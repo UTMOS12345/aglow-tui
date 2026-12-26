@@ -1,0 +1,79 @@
+{
+ "blocks": [
+  {
+   "source": "p1.jpg",
+   "page": 1,
+   "reader": "claude",
+   "text": "12.10.2026\n# Vectors\nA vector has size and direction. a + b: put b at the tip of a.\nComponents: a_x = a cos θ, a_y = a sin θ.",
+   "confidence": "high",
+   "uncertain": [],
+   "page_image": "pages/p1.jpg"
+  },
+  {
+   "source": "p2.jpg",
+   "page": 1,
+   "reader": "claude",
+   "text": "Example: 3 east and 4 north gives 5, angle 53.1° from east.\nDot product a·b = ab cos θ, zero when they are perpendicular.",
+   "confidence": "high",
+   "uncertain": [],
+   "page_image": "pages/p2.jpg"
+  },
+  {
+   "source": "p3.jpg",
+   "page": 1,
+   "reader": "claude",
+   "text": "Unit vector: divide by the length. (3, 4) → (0.6, 0.8).",
+   "confidence": "high",
+   "uncertain": [],
+   "page_image": "pages/p3.jpg"
+  },
+  {
+   "source": "p4.jpg",
+   "page": 1,
+   "reader": "claude",
+   "text": "19.10.2026\n# Photosynthesis\nLight reactions in the thylakoid, Calvin cycle in the stroma.\nNeeds CO2, water, light.",
+   "confidence": "high",
+   "uncertain": [],
+   "page_image": "pages/p4.jpg"
+  },
+  {
+   "source": "p5.jpg",
+   "page": 1,
+   "reader": "claude",
+   "text": "Limiting factors: light, CO2, temperature. Above 45 °C the enzymes stop.",
+   "confidence": "high",
+   "uncertain": [],
+   "page_image": "pages/p5.jpg"
+  },
+  {
+   "source": "p6.jpg",
+   "page": 1,
+   "reader": "claude",
+   "text": "26.10.2026\n# Supply and demand\nPrice up → demand down, supply up. Equilibrium where they cross.",
+   "confidence": "high",
+   "uncertain": [],
+   "page_image": "pages/p6.jpg"
+  },
+  {
+   "source": "p7.jpg",
+   "page": 1,
+   "reader": "claude",
+   "text": "Example: Qd = 100 - 2P, Qs = 3P → P = 20, Q = 60.",
+   "confidence": "high",
+   "uncertain": [],
+   "page_image": "pages/p7.jpg"
+  },
+  {
+   "source": "p8.jpg",
+   "page": 1,
+   "reader": "claude",
+   "text": "Price ceiling below 20 → shortage.",
+   "confidence": "high",
+   "uncertain": [],
+   "page_image": "pages/p8.jpg"
+  }
+ ],
+ "figures": [],
+ "warnings": [],
+ "pending": []
+}

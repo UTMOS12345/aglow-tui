@@ -1,0 +1,12 @@
+[project]
+name = "aglow"
+version = "0.1.0"
+description = "A second brain and command centre for the terminal"
+requires-python = ">=3.12"
+dependencies = [
+    "sympy>=1.13",
+    "textual>=1.0",
+]
+
+[tool.uv]
+package = false

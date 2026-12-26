@@ -1,0 +1,15 @@
+PR 1
+A block of mass m slides down a smooth incline of angle a from height h. Find its speed at the bottom.
+energy: m g h = 1/2 m v^2
+v^2 = 2 g h
+v = sqrt(2gh)     (no angle in it!)
+
+PR 2
+A ball is thrown straight up with v0 = 14 m/s. How high does it get and how long until it is back? g = 9.8
+h = v0^2/(2g) = 196/19.6 = 10 m
+t = 2 v0 / g = 28/9.8 = 2.86 s
+
+PR 3
+Two blocks m1 = 2 kg and m2 = 3 kg on a smooth table are pushed with F = 20 N at m1. Find the force between them.
+a = F/(m1+m2) = 20/5 = 4 m/s^2
+N = m2 a = 3*4 = 15 N

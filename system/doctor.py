@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Aglow doctor: check that all parts of Aglow are in place, so problems are found in seconds.
+
+    aglow doctor    (or: python3 system/doctor.py)
+
+One line per check: ✓ ok · ! warn · ✗ fail. Exit code 1 if any check fails.
+"""
+
+import json
+import shutil
+import sys
+from collections import namedtuple
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import aglow  # noqa: E402
+import night  # noqa: E402
+import qwen  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent
+
+Check = namedtuple("Check", "level name detail")
+
+VAULT_FOLDERS = ["00_Inbox", "01_Daily", "02_Areas", "03_Knowledge", "04_Sources", "05_Reviews", "99_System"]
+PROGRAMS = ["llama-server", "bwrap", "fuzzel", "notify-send", "kitty", "git"]
+TUI_KEYS = ["plates", "schedule", "shortcuts"]
+
+
+# ---------- individual checks (each may raise; run_checks turns that into a fail) ----------
+
+def check_paths(cfg):
+    """One check per entry in cfg['paths']; the vault is essential, the hubs are not."""
+    checks = []
+    for name, path in cfg["paths"].items():
+        if Path(path).exists():
+            checks.append(Check("ok", f"path {name}", str(path)))
+        else:
+            level = "fail" if name == "vault" else "warn"
+            checks.append(Check(level, f"path {name}", f"missing: {path}"))
+    return checks
+
+
+def check_vault_folders(cfg):
+    vault = Path(cfg["paths"]["vault"])
+    missing = [f for f in VAULT_FOLDERS if not (vault / f).exists()]
+    if missing:
+        return [Check("warn", "vault folders", "missing: " + ", ".join(missing))]
+    return [Check("ok", "vault folders", "all present")]
+
+
+def check_qwen_model():
+    if Path(qwen.MODEL).exists():
+        return [Check("ok", "qwen model", str(qwen.MODEL))]
+    return [Check("fail", "qwen model", f"missing: {qwen.MODEL}")]
+
+
+def check_programs():
+    checks = []
+    for prog in PROGRAMS:
+        found = shutil.which(prog)
+        if found:
+            checks.append(Check("ok", f"program {prog}", found))
+        else:
+            checks.append(Check("warn", f"program {prog}", "not found"))
+    return checks
+
+
+def check_qwen_server():
+    detail = "running" if qwen.healthy() else "stopped (starts by itself)"
+    return [Check("ok", "qwen server", detail)]
+
+
+def check_tui_config():
+    path = ROOT / "tui.json"
+    if not path.exists():
+        return [Check("warn", "tui config", f"missing: {path}")]
+    try:
+        conf = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return [Check("fail", "tui config", f"invalid JSON: {e}")]
+    missing = [k for k in TUI_KEYS if k not in conf]
+    if missing:
+        return [Check("fail", "tui config", "missing keys: " + ", ".join(missing))]
+    return [Check("ok", "tui config", str(path))]
+
+
+def check_night():
+    checks = [Check("ok", "night shift", night.status())]
+    if night.read_state().get("pid") and night.running_pid() is None:
+        checks.append(Check("warn", "night shift", "last night shift crashed"))
+    return checks
+
+
+# ---------- runner ----------
+
+def run_checks(cfg):
+    """All checks, in order. A check that raises becomes a fail instead of stopping the doctor."""
+    checks = []
+    for name, fn in [("paths", lambda: check_paths(cfg)),
+                     ("vault folders", lambda: check_vault_folders(cfg)),
+                     ("qwen model", check_qwen_model),
+                     ("programs", check_programs),
+                     ("qwen server", check_qwen_server),
+                     ("tui config", check_tui_config),
+                     ("night shift", check_night)]:
+        try:
+            checks.extend(fn())
+        except Exception as e:  # one broken part must not hide the others
+            checks.append(Check("fail", name, f"check crashed: {e}"))
+    return checks
+
+
+def main():
+    cfg = aglow.load_config()
+    checks = run_checks(cfg)
+    marks = {"ok": "✓", "warn": "!", "fail": "✗"}
+    for c in checks:
+        print(f"{marks[c.level]} {c.name}: {c.detail}")
+    n_fail = sum(1 for c in checks if c.level == "fail")
+    n_warn = sum(1 for c in checks if c.level == "warn")
+    print(f"{len(checks)} checks: {len(checks) - n_fail - n_warn} ok, {n_warn} warn, {n_fail} fail")
+    sys.exit(1 if n_fail else 0)
+
+
+if __name__ == "__main__":
+    main()

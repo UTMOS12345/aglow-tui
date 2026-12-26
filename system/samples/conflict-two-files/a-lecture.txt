@@ -1,0 +1,3 @@
+Speed of sound in air at 20 C is 343 m/s. In water about 1480 m/s.
+v = f * lambda
+The human ear hears 20 Hz to 20 kHz.

@@ -1,0 +1,35 @@
+{
+ "about": "Notes of a call",
+ "type": "meeting",
+ "notes": [
+  1,
+  1
+ ],
+ "keep": [
+  "Dilnoza",
+  "Kamron",
+  "Ortiz",
+  "1 200 000|1200000",
+  "450 000|450000",
+  "10.12.2026",
+  "17.12.2026",
+  "18:30",
+  "214",
+  "118",
+  "April",
+  "03.12.2026"
+ ],
+ "find": [
+  "(?m)^- \\[ \\] .*(?:Kamron|motor)",
+  "(?m)^## .*Tasks",
+  "(?m)^## .*(Decision|Open)"
+ ],
+ "absent": [
+  "Added by AI",
+  "Gap"
+ ],
+ "order": [
+  "03\\.12\\.2026",
+  "## "
+ ]
+}

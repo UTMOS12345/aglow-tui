@@ -1,0 +1,3 @@
+sound: 340 m/s in air (20 C), steel 5000 m/s
+sound is a longitudinal wave, needs a medium, no sound in vacuum
+example: f = 686 Hz -> lambda = 343/686 = 0.5 m

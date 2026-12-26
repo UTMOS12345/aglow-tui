@@ -1,0 +1,274 @@
+% Made by Aglow from the Obsidian note "$filetitle$".
+% The note (.md) is the master copy. Compile this file with: xelatex -no-shell-escape <this file>  (twice)
+$if(book)$
+\documentclass[10pt,a4paper,twocolumn]{article}
+\usepackage[a4paper,margin=14mm,top=18mm,bottom=15mm,headheight=14pt,headsep=5mm,columnsep=8mm]{geometry}
+$else$
+\documentclass[11pt,a4paper]{article}
+\usepackage[a4paper,margin=25mm,top=27mm,bottom=25mm,headheight=14pt]{geometry}
+$endif$
+\usepackage{amsmath,mathtools}
+\usepackage{etoolbox,fontspec}
+\usepackage{unicode-math}
+\usepackage{xcolor,graphicx}
+\usepackage[export]{adjustbox}
+\usepackage{array,booktabs,longtable}
+\usepackage{enumitem,titlesec,fancyhdr,lastpage,needspace}
+\usepackage[skip=6pt plus 2pt minus 1pt]{parskip}
+\usepackage{fvextra}
+\RemoveFromHook{build/column/before}[lineno]    % fvextra loads lineno, which loops for ever on a formula taller than a page
+\usepackage[skins,breakable]{tcolorbox}
+\usepackage{newunicodechar}
+\usepackage{xurl}
+%AGLOW-PACKAGES%
+\usepackage[unicode]{hyperref}
+
+% ---------- fonts (all installed here; on another computer change the names) ----------
+\setmainfont{$mainfont$}
+\setmonofont{$monofont$}[Scale=0.82]
+\newfontfamily\symbolfont{$symbolfont$}[Scale=0.86]
+\setmathfont{texgyrepagella-math.otf}
+\linespread{1.06}
+$if(nohyphens)$
+\hyphenpenalty=10000 \exhyphenpenalty=10000   % no hyphenation patterns for this language
+\emergencystretch=5em
+$else$
+\emergencystretch=3em
+$endif$
+\tolerance=1500
+\hbadness=10000 \vbadness=10000 \hfuzz=1.5pt
+\lineskiplimit=2pt \lineskip=3pt                % room between lines with tall fractions
+\relpenalty=2000 \binoppenalty=3000             % formulas in the text are rarely cut
+\raggedbottom
+\allowdisplaybreaks
+\appto\normalsize{\setlength{\abovedisplayskip}{7pt plus 2pt minus 3pt}\setlength{\belowdisplayskip}{7pt plus 2pt minus 3pt}%
+  \setlength{\abovedisplayshortskip}{3pt plus 2pt}\setlength{\belowdisplayshortskip}{5pt plus 2pt minus 2pt}}
+\normalsize
+
+% ---------- characters the main font does not have ----------
+%AGLOW-CHARACTERS%
+
+% ---------- colours: dark enough to read in black and white ----------
+\definecolor{ink}{HTML}{22303C}
+\definecolor{quiet}{HTML}{6B7280}
+\definecolor{cinfo}{HTML}{2F5D8A}
+\definecolor{ctip}{HTML}{2C6E63}
+\definecolor{cexample}{HTML}{54487A}
+\definecolor{cwarning}{HTML}{9A5B13}
+\definecolor{cquestion}{HTML}{31708F}
+\definecolor{csuccess}{HTML}{3B6E3B}
+\definecolor{cdanger}{HTML}{98352C}
+\definecolor{cnote}{HTML}{5B6470}
+\definecolor{markcolor}{HTML}{FFEFA8}
+
+% ---------- page ----------
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrule}{{\color{quiet!50}\hrule height 0.3pt}\vspace{-0.3pt}}
+\fancyhead[L]{\small\color{quiet}\parbox[b]{0.86\textwidth}{\raggedright\nouppercase{$title$}}}
+\fancyhead[R]{\small\color{quiet}\thepage\,/\,\pageref*{LastPage}}
+\fancypagestyle{first}{\fancyhf{}\renewcommand{\headrule}{}\fancyfoot[C]{\small\color{quiet}\thepage\,/\,\pageref*{LastPage}}}
+\AddToHook{shipout/before}{\ifnum\value{page}>800 \errmessage{too many pages}\fi}   % stops an endless loop
+\setcounter{secnumdepth}{-1}
+\titleformat{\section}{\large\bfseries\color{ink}\nobreak\raggedright}{}{0pt}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{ink}\nobreak\raggedright}{}{0pt}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\itshape\color{ink}\nobreak\raggedright}{}{0pt}{}
+\titleformat{\paragraph}{\normalsize\itshape\color{ink}\nobreak\raggedright}{}{0pt}{}
+\titleformat{\subparagraph}{\normalsize\itshape\color{quiet}\nobreak\raggedright}{}{0pt}{}
+\titlespacing*{\section}{0pt}{14pt plus 3pt minus 2pt}{4pt}
+\titlespacing*{\subsection}{0pt}{10pt plus 2pt minus 1pt}{3pt}
+\titlespacing*{\subsubsection}{0pt}{8pt plus 2pt minus 1pt}{2pt}
+\titlespacing*{\paragraph}{0pt}{7pt plus 2pt minus 1pt}{2pt}
+\titlespacing*{\subparagraph}{0pt}{6pt plus 2pt minus 1pt}{2pt}
+\makeatletter                                    % no heading alone at the bottom of a page
+\newcommand{\keepnext}[1]{\if@nobreak\else\Needspace{#1\baselineskip}\fi}
+\makeatother
+\pretocmd{\section}{\keepnext{7}}{}{}
+\pretocmd{\subsection}{\keepnext{6}}{}{}
+\pretocmd{\subsubsection}{\keepnext{5}}{}{}
+\setlist{leftmargin=1.6em,itemsep=2pt,parsep=3pt,topsep=2pt}
+\providecommand{\tightlist}{\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}\setlength{\parsep}{0pt}}
+\newcommand{\noterule}{\par\vspace{5pt}{\color{quiet!60}\hrule height 0.3pt}\vspace{6pt}}
+\newcommand{\navline}[1]{{\small\color{quiet}#1}}
+
+% ---------- small things ----------
+% \mhl{marked text}, \munder{underlined}, \mstrike{struck out}: drawn word by word, so that lines can break
+\makeatletter
+\newcommand{\deco@rule}[3]{\begingroup\setbox\z@\hbox{#3}\leavevmode
+  \rlap{\textcolor{#1}{\vrule width\wd\z@ #2}}\box\z@\endgroup}
+\newcommand{\deco@gap}[2]{{\color{#1}\leaders\hrule #2\hskip\fontdimen2\font plus\fontdimen3\font minus\fontdimen4\font}}
+\newcommand{\deco}[3]{\def\deco@word{\deco@rule{#1}{#2}}\def\deco@space{\deco@gap{#1}{#2}}\deco@loop#3 \@nil}
+\def\deco@loop#1 #2\@nil{\deco@word{#1}\ifx\relax#2\relax\else\deco@space\deco@loop#2\@nil\fi}
+\newcommand{\mhl}[1]{\deco{markcolor}{height 1.9ex depth 0.6ex}{#1}}
+\newcommand{\munder}[1]{\deco{ink}{height -0.25ex depth 0.32ex}{#1}}
+\newcommand{\mstrike}[1]{\deco{ink}{height 0.62ex depth -0.55ex}{#1}}
+\makeatother
+\newcommand{\notetag}[1]{{\small\color{quiet}#1}}
+\newcommand{\symbolchar}[1]{{\symbolfont\symbol{"#1}}}
+\newcommand{\okmark}{\textcolor{csuccess}{\symbolchar{2714}}}
+\newcommand{\crossmark}{\textcolor{cdanger}{\symbolchar{2718}}}
+\newcommand{\warnmark}{\textcolor{cwarning}{\symbolchar{26A0}}}
+\newcommand{\plusmark}{\textbf{+}}
+\newcommand{\emojichar}[1]{\raisebox{-0.22em}{\includegraphics[height=1.15em]{#1}}}
+\AtBeginDocument{\renewcommand{\checkmark}{\text{\symbolchar{2713}}}}
+\newcommand{\fitmath}[1]{\adjustbox{max width=\linewidth}{$$\displaystyle #1$$}}   % shrinks a very wide formula
+\providecommand{\square}{}\providecommand{\boxtimes}{}
+\AtBeginDocument{\renewcommand{\square}{\text{\symbolchar{2610}}}\renewcommand{\boxtimes}{\text{\symbolchar{2611}}}}
+
+% ---------- pictures and tables ----------
+\newcommand{\notecaption}[1]{\ifstrempty{#1}{}{\par\vspace{3pt}{\small\color{ink}#1\par}}}
+\newcommand{\notefigure}[3][]{\par\addvspace{6pt}\noindent\begin{minipage}{\linewidth}\centering
+  \includegraphics[#1,max width=0.92\linewidth,max height=0.5\textheight]{#2}\notecaption{#3}\end{minipage}\par\addvspace{8pt}}
+\newcommand{\missingfigure}[2]{\par\addvspace{6pt}\noindent\begin{minipage}{\linewidth}\centering
+  \fcolorbox{quiet}{white}{\parbox{0.7\linewidth}{\centering\vspace{10pt}\small Picture not found:\\ \texttt{#1}\vspace{10pt}}}\notecaption{#2}\end{minipage}\par\addvspace{8pt}}
+\newcommand{\inlinepicture}[2][]{\includegraphics[#1,max width=\linewidth,max height=0.3\textheight]{#2}}
+\newcommand{\missingpicture}[1]{\fbox{\small picture not found: \texttt{#1}}}
+\newenvironment{notetable}{\par\addvspace{6pt}\noindent\ignorespaces}{\par\addvspace{8pt}}
+\setlength{\LTleft}{0pt}\setlength{\LTpre}{8pt}\setlength{\LTpost}{4pt}
+
+% ---------- code ----------
+\newcommand{\codefont}{\small}
+\newcommand{\codesize}[1]{\renewcommand{\codefont}{#1}}
+\fvset{breaklines,breakanywhere,breaksymbolleft={\tiny\ensuremath{\hookrightarrow}},fontsize=\codefont,
+  frame=leftline,framerule=1.2pt,framesep=8pt,rulecolor=\color{quiet!45},baselinestretch=1}
+\DefineVerbatimEnvironment{verbatim}{Verbatim}{}
+$if(highlighting-macros)$
+$highlighting-macros$
+\RecustomVerbatimEnvironment{Highlighting}{Verbatim}{commandchars=\\\{\}}
+\renewenvironment{Shaded}{}{}
+$endif$
+
+% ---------- callouts ----------
+\tcbset{
+  callout base/.style={enhanced,breakable,sharp corners,boxrule=0pt,leftrule=2.4pt,frame hidden,
+    left=8pt,right=8pt,top=5pt,bottom=6pt,before skip=9pt plus 2pt,after skip=9pt plus 2pt,
+    colback=#1!4,borderline west={2.4pt}{0pt}{#1},parbox=false,
+    code={\colorlet{callouttitle}{#1!80!black}}},
+  callout note/.style={callout base=cnote},
+  callout info/.style={callout base=cinfo},
+  callout tip/.style={callout base=ctip},
+  callout important/.style={callout base=cexample},
+  callout example/.style={callout base=cexample},
+  callout warning/.style={callout base=cwarning},
+  callout question/.style={callout base=cquestion},
+  callout success/.style={callout base=csuccess},
+  callout danger/.style={callout base=cdanger},
+  callout quote/.style={callout base=quiet,fontupper=\itshape},
+  callout details/.style={callout base=cnote},
+  callout other/.style={callout base=cnote},
+  callout ai/.style={callout base=cnote,borderline={0.6pt}{0pt}{cnote,dashed}},
+  callout gap/.style={callout base=cquestion,colback=white,borderline={0.6pt}{0pt}{cquestion,dotted}},
+  callout disputed/.style={callout base=cwarning,colback=cwarning!9,borderline={0.9pt}{0pt}{cwarning}},
+}
+\newcommand{\calloutsign}[1]{\csname sign@#1\endcsname}
+\makeatletter
+\@namedef{sign@note}{\symbolchar{270E}\enspace}
+\@namedef{sign@info}{\symbolchar{2139}\enspace}
+\@namedef{sign@tip}{\symbolchar{27A4}\enspace}
+\@namedef{sign@important}{\textbf{!}\enspace}
+\@namedef{sign@example}{}
+\@namedef{sign@warning}{\symbolchar{26A0}\enspace}
+\@namedef{sign@question}{\textbf{?}\enspace}
+\@namedef{sign@success}{\symbolchar{2714}\enspace}
+\@namedef{sign@danger}{\symbolchar{2718}\enspace}
+\@namedef{sign@quote}{}
+\@namedef{sign@details}{}
+\@namedef{sign@other}{}
+\@namedef{sign@ai}{\textbf{+}\enspace}
+\@namedef{sign@gap}{\textbf{?}\enspace}
+\@namedef{sign@disputed}{\symbolchar{26A0}\enspace}
+\makeatother
+\newtcolorbox{callout}[2]{callout #1,
+  before upper={{\bfseries\color{callouttitle}\raggedright\calloutsign{#1}#2\par}\nopagebreak\vspace{-2pt}}}
+% The same without a box, for a callout inside another one that is longer than a page
+\newenvironment{opencallout}[2]{\par\addvspace{8pt}\colorlet{callouttitle}{c#1!80!black}%
+  {\color{callouttitle}\hrule height 1.2pt width 3em}\nopagebreak\vspace{2pt}%
+  {\bfseries\color{callouttitle}\raggedright #2\par}\nopagebreak
+  \begin{list}{}{\leftmargin=10pt\rightmargin=0pt\topsep=0pt\itemsep=0pt\listparindent=0pt}\item\relax}
+  {\end{list}{\color{callouttitle}\hrule height 0.4pt width 3em}\par\addvspace{8pt}}
+\newtcolorbox{notequote}{enhanced,breakable,sharp corners,frame hidden,colback=white,boxrule=0pt,
+  borderline west={1.2pt}{0pt}{quiet!50},left=10pt,right=4pt,top=1pt,bottom=1pt,before skip=7pt,after skip=7pt,
+  parbox=false,fontupper=\color{ink}}
+
+% ---------- notes and sources at the end ----------
+\newcommand{\notemark}[1]{\hyperlink{note#1}{\textsuperscript{\textcolor{cinfo}{#1}}}}
+\newenvironment{notelist}{\par\addvspace{12pt}{\color{quiet!60}\hrule width 0.3\linewidth height 0.3pt}\vspace{4pt}\small
+  \begin{list}{}{\leftmargin=1.8em\itemsep=1pt\parsep=0pt\topsep=0pt}}{\end{list}}
+\newcommand{\noteitem}[1]{\item[\hypertarget{note#1}{#1.}]}
+\newcommand{\sourceno}[1]{\hypertarget{note#1}{\textbf{#1}}~}          % the same in the paragraph of a book
+
+\newcommand{\notetick}[1]{\hyperlink{note#1}{\textsuperscript{\textcolor{csuccess}{\symbolchar{2714}#1}}}}   % checked, source #1
+\newcommand{\steptick}{\textsuperscript{\okmark}}                      % follows from the lines before it
+$if(book)$
+
+% ---------- a whole notebook in one file: two columns, everything a little tighter ----------
+\setlength{\parskip}{3pt plus 1pt minus 1pt}
+\linespread{1.0}
+\appto\normalsize{\setlength{\abovedisplayskip}{3.5pt plus 1.5pt minus 1.5pt}\setlength{\belowdisplayskip}{3.5pt plus 1.5pt minus 1.5pt}%
+  \setlength{\abovedisplayshortskip}{1pt plus 1pt}\setlength{\belowdisplayshortskip}{3pt plus 1pt minus 1pt}}
+\normalsize
+\setlist{leftmargin=1.3em,itemsep=0pt,parsep=1pt,topsep=1pt}
+\newcommand{\indexlist}{\footnotesize\setlist[itemize]{label={},leftmargin=0.8em,itemindent=-0.8em,labelsep=0pt,itemsep=0pt,parsep=0pt,topsep=0pt}}
+\titleformat{\section}{\color{cinfo}\hrule height 0.8pt\vspace{3pt}\large\bfseries\color{ink}\nobreak\raggedright}{}{0pt}{}
+\titlespacing*{\section}{0pt}{11pt plus 4pt minus 2pt}{2pt}
+\titlespacing*{\subsection}{0pt}{6pt plus 2pt minus 1pt}{1pt}
+\titlespacing*{\subsubsection}{0pt}{5pt plus 2pt minus 1pt}{1pt}
+\setcounter{tocdepth}{1}
+\renewcommand{\contentsname}{Contents}
+\makeatletter
+\renewcommand{\tableofcontents}{{\bfseries\color{ink}\contentsname\par}\vspace{2pt}{\small\setlength{\parskip}{0pt}\@starttoc{toc}}\par}
+\renewcommand{\l@section}[2]{\noindent\parbox[t]{\dimexpr\linewidth-1.8em}{\raggedright\hangindent=1em #1\strut}\hfill #2\par}
+\makeatother
+\newcommand{\spot}[1]{\raisebox{1.6\baselineskip}[0pt][0pt]{\hypertarget{#1}{}}}
+\newcommand{\jump}[2]{\hyperlink{#1}{\textcolor{cinfo}{#2}}}
+\newcommand{\photosof}[1]{\enspace{\normalfont\footnotesize\color{quiet}#1}}
+\newcommand{\runin}[2]{{\bfseries\color{c#1!80!black}#2}\enspace}
+\tcbset{callout base/.append style={left=6pt,right=5pt,top=2.5pt,bottom=3pt,before skip=4pt plus 2pt,after skip=4pt plus 2pt}}
+\newtcolorbox{slimcallout}[1]{callout #1}
+\renewcommand{\notecaption}[1]{\ifstrempty{#1}{}{\par\vspace{1pt}{\footnotesize\color{quiet}#1\par}}}
+\renewcommand{\notefigure}[3][]{\par\addvspace{3pt}\noindent\begin{minipage}{\linewidth}\centering
+  \includegraphics[max width=0.6\linewidth,max height=33mm]{#2}\notecaption{#3}\end{minipage}\par\addvspace{4pt}}
+\newcommand{\figurepair}[4]{\par\addvspace{3pt}\noindent
+  \begin{minipage}[b]{0.48\linewidth}\centering\includegraphics[max width=\linewidth,max height=33mm]{#1}\notecaption{#2}\end{minipage}\hfill
+  \begin{minipage}[b]{0.48\linewidth}\centering\includegraphics[max width=\linewidth,max height=33mm]{#3}\notecaption{#4}\end{minipage}\par\addvspace{4pt}}
+\newcommand{\photo}[3]{\begin{minipage}[t]{0.32\linewidth}\centering\hypertarget{photo-#2}{}%
+  {\footnotesize\color{quiet}\strut Photo #2: #3}\\[1pt]\includegraphics[max width=\linewidth,max height=0.445\textheight]{#1}\end{minipage}}
+$endif$
+
+\pdfstringdefDisableCommands{\def\symbolchar#1{}\def\emojichar#1{}\def\notemark#1{}\def\notetick#1{}\def\steptick{}\def\photosof#1{}\def\spot#1{}\def\notetag#1{#1}\def\mhl#1{#1}\def\munder#1{#1}\def\mstrike#1{#1}%
+  \def\okmark{}\def\crossmark{}\def\warnmark{}\def\plusmark{+}\def\inlinepicture#1{}\def\calloutsign#1{}}
+\urlstyle{same}
+\hypersetup{colorlinks,urlcolor=cinfo,linkcolor=.,pdftitle={$filetitle$},pdfcreator={Aglow},pdfproducer={}}
+
+\begin{document}
+\thispagestyle{first}
+$if(book)$
+\twocolumn[{\LARGE\bfseries\color{ink}\raggedright $title$\par}\vspace{3pt}{\small\color{quiet}$subtitle$\par}\vspace{12pt}]
+\tableofcontents
+
+$body$
+
+$photos$
+$else$
+{\LARGE\bfseries\color{ink}\raggedright $title$\par}
+$if(date)$
+{\small\color{quiet}$date$$if(tags)$\enspace·\enspace $tags$$endif$\par}
+$else$
+$if(tags)$
+{\small\color{quiet}$tags$\par}
+$endif$
+$endif$
+\vspace{6pt}
+
+$body$
+
+$if(about)$
+\vspace{6pt}\noterule
+{\footnotesize\color{quiet}\raggedright\setlength{\parskip}{1pt}
+$for(about)$
+$about$\par
+$endfor$
+}
+$endif$
+$endif$
+\end{document}

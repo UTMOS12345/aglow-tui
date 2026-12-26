@@ -1,0 +1,38 @@
+# Aglow — paths to the hubs. Aglow reads these; it never edits them.
+[paths]
+vault = "~/Aglow/vault"
+timeline = "~/Aglow/plans/Timeline.md"             # section "Master Deadline List"
+holiday_roadmap = "~/Aglow/plans/Skills plan.md"   # section "Skills block, day by day"
+maker_dashboard = "~/Aglow/plans/Projects.md"      # table with a "Project" column
+asic_plan = "~/Aglow/plans/Main plan.md"           # section "Day-by-day schedule"
+physics_plan = "~/Aglow/plans/Study plan.md"       # "Week N" cards, optional
+ib_plan = "~/Aglow/plans/school/plan.json"         # grades and tasks, optional
+ib_tasks = "~/Aglow/plans/school/tasks.json"
+ib_sync = "~/Aglow/plans/school/sync.sh"           # your own sync script, optional
+
+[private]                # these folders are never read (06_Private in the vault is always private)
+folders = []
+
+[home]
+goal = "Science fair"    # the deadline counted down in the top bar
+countdown_items = 10     # how many upcoming deadlines to show
+brief_horizon_days = 14  # deadlines shown in the daily brief
+
+[night]
+until = "07:00"          # default stop time for `qwen night start`
+auto_practice = true     # each night, queue practice questions for tomorrow's ASIC block
+self_check = true        # ask tasks: Qwen reviews and corrects its own draft before saving
+
+[search]
+roots = ["~/Aglow/vault", "~/Aglow/plans"]
+skip = ["_ARCHIVE", "Old", "node_modules", "build", "sim_build", "convert", "converted", "originals", "_export", "_study"]  # folder names left out (old plans, build output, drafts)
+
+[convert]                # note converter (docs/note-converter-plan.md)
+claude_pages = 15        # handwritten or scanned pages Claude may read per night
+web_checks = 20          # facts Claude may check on the web per night
+claude_model = ""        # "" = your default Claude model
+reader = "auto"          # photographed pages: "auto" = local model first, hard pages by Claude; "claude"; "local"
+auto_night = true        # files in vault/00_Inbox/convert are converted by the night shift
+export_pdf = true        # also make .tex and .pdf
+books = "~/Physics/Books"
+learning = ["03_Knowledge/Physics", "03_Knowledge/IB"]  # here gaps become questions for you, not text

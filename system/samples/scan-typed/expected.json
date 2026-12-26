@@ -1,0 +1,17 @@
+{
+ "about": "Printed page as a photo (local text recognition)",
+ "type": "lesson",
+ "notes": [
+  1,
+  1
+ ],
+ "keep": [
+  "1687",
+  "9.81",
+  "150"
+ ],
+ "find": [
+  "(?i)gravitation"
+ ],
+ "reader": "tesseract"
+}

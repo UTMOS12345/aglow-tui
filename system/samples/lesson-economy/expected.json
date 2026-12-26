@@ -1,0 +1,29 @@
+{
+ "about": "Business lesson with a question of the student",
+ "type": "lesson",
+ "notes": [
+  1,
+  1
+ ],
+ "keep": [
+  "6000",
+  "5",
+  "2000",
+  "2600",
+  "600",
+  "1500",
+  "2500"
+ ],
+ "find": [
+  "\\[!question\\] ?My doubt",
+  "(?i)assum"
+ ],
+ "not_disputed": [
+  "2000",
+  "2500"
+ ],
+ "absent": [
+  "\\$",
+  "€"
+ ]
+}

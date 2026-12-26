@@ -1,0 +1,14 @@
+pendulum exp 14.11.2026  w/ Timur
+want g from period of a pendulum
+string + steel ball 24 g, ruler (+-1 mm), phone stopwatch (+- 0.2 s reaction)
+pulled to abt 8 deg, let go, timed 10 swings, each length once
+L m    10T s   T s
+0.40   12.7    1.27
+0.60   15.6    1.56
+0.80   17.9    1.79
+1.00   20.1    2.01
+plot T^2 against L -> straight line, slope 4.03 s^2/m
+T = 2pi sqrt(L/g) so slope = 4pi^2/g
+g = 4 pi^2 / 4.03 = 9.80 m/s^2
+!! lengh measured to top of ball not to the centre?? check
+one length only once so no spread

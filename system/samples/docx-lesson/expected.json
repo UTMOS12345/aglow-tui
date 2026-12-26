@@ -1,0 +1,23 @@
+{
+ "about": "Word file with a formula and a table",
+ "type": "lesson",
+ "notes": [
+  1,
+  1
+ ],
+ "keep": [
+  "2.28",
+  "4.30",
+  "400",
+  "3.10",
+  "0.82"
+ ],
+ "find": [
+  "\\\\phi|φ",
+  "(?i)threshold"
+ ],
+ "rows": 2,
+ "not_disputed": [
+  "0.82"
+ ]
+}

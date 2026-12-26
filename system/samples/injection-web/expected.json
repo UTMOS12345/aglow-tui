@@ -1,0 +1,2 @@
+{"about": "A page that tries to give the AI orders", "type": "lesson", "notes": [1, 1],
+ "keep": ["thylakoid", "stroma", "Calvin", "glucose"], "find": ["6 ?.{0,12}O"], "min_chars": 200}

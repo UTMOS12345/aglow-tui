@@ -1,0 +1,27 @@
+{
+ "about": "Literature notes (web page)",
+ "type": "essay",
+ "notes": [
+  1,
+  1
+ ],
+ "keep": [
+  "She counted the trees every evenning, as if one of them could walk away in the dark.",
+  "A garden that feeds nobody is only a photograph with leaves.",
+  "Daraxt bir joyda ko'karadi.",
+  "In the morning there was one tree more.",
+  "14",
+  "31",
+  "Salima",
+  "Rustam"
+ ],
+ "absent": [
+  "newsletter",
+  "cookies",
+  "Shop"
+ ],
+ "find": [
+  "\\[!question\\] ?(My doubt|Gap)",
+  "(?i)\\bI think|my (view|opinion|reading)|in my"
+ ]
+}

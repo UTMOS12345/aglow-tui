@@ -1,0 +1,38 @@
+{
+ "about": "Notebook pages with three subjects and no numbers",
+ "type": "lesson",
+ "notes": [
+  3,
+  3
+ ],
+ "titles": [
+  "(?i)vector",
+  "(?i)photosynth",
+  "(?i)supply|demand"
+ ],
+ "keep": [
+  "53.1",
+  "0.6",
+  "45",
+  "60"
+ ],
+ "together": [
+  [
+   "53.1",
+   "0.6"
+  ],
+  [
+   "45",
+   "thylakoid"
+  ],
+  [
+   "60",
+   "shortage"
+  ]
+ ],
+ "dates": [
+  "2026-10-12",
+  "2026-10-19",
+  "2026-10-26"
+ ]
+}

@@ -1,0 +1,9 @@
+# Personal data and generated files
+vault/
+plans/
+jobs/
+system/tui.json
+.venv/
+__pycache__/
+*.pyc
+.env

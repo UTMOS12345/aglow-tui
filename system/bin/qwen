@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# qwen — local Qwen from any terminal.
+#   qwen ask "question"                 ask (starts the server if needed; --fast skips thinking)
+#   qwen summarize FILE...              summarize files (-i "focus")
+#   qwen work "task" --dir DIR [--run]  hand a task to a background worker (--read DIR, --steps N)
+#   qwen jobs                           list worker jobs
+#   qwen job ID                         status and report of one job
+#   qwen night add "ask :: ..." | list | start [--until 07:00] | status | stop
+#   qwen start | stop | status
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
+SYS="$ROOT/system"
+case "$1" in
+  work) shift; exec python3 -I "$SYS/worker.py" new "$@" ;;
+  jobs) exec python3 -I "$SYS/worker.py" list ;;
+  night) shift; exec python3 -I "$SYS/night.py" "$@" ;;
+  job)  shift; exec python3 -I "$SYS/worker.py" show "$@" ;;
+  *)    exec python3 -I "$SYS/qwen.py" "$@" ;;
+esac
