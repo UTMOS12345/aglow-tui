@@ -30,13 +30,13 @@ class AiTest(unittest.TestCase):
 
     def test_what_is_found(self):
         found = ai.models()
-        self.assertEqual([f.name for f in found], ["Small-Q4.gguf", "Big-00001-of-00002.gguf"])
-        self.assertEqual([round(ai.size(f) * 1e9) for f in found], [3, 6])
+        self.assertEqual([f.name for f in found], ["Big-00001-of-00002.gguf", "Small-Q4.gguf"])
+        self.assertEqual([round(ai.size(f) * 1e9) for f in found], [6, 3])
 
     def test_take_one_from_the_list(self):
         (self.root / "conf").mkdir()
         (self.root / "conf/config.toml").write_text('# mine\n[home]\ngoal = "Fair"\n', encoding="utf-8")
-        said = ai.use("2")
+        said = ai.use("1")
         own = place.own_settings()
         self.assertEqual(own["qwen"], {"model": "~/models/big/Big-00001-of-00002.gguf", "options": ["-c", "65536"]})
         self.assertEqual((own["home"]["goal"], "# mine" in place.settings_file().read_text(encoding="utf-8")), ("Fair", True))
@@ -47,7 +47,7 @@ class AiTest(unittest.TestCase):
     def test_his_own_options_stay(self):
         (self.root / "conf").mkdir()
         (self.root / "conf/config.toml").write_text('[qwen]\noptions = ["-ngl", "20"]\n', encoding="utf-8")
-        self.assertTrue(any("-ngl 20" in x for x in ai.use("1")))
+        self.assertTrue(any("-ngl 20" in x for x in ai.use("2")))
         self.assertEqual(place.own_settings()["qwen"]["options"], ["-ngl", "20"])
 
     def test_what_is_no_model(self):
@@ -62,7 +62,7 @@ class AiTest(unittest.TestCase):
         with mock.patch.object(ai.machine, "installed", lambda p: False):
             said = "\n".join(ai.look())
         self.assertIn("llama-server is missing", said)
-        self.assertIn("2  ~/models/big/Big-00001-of-00002.gguf", said)
+        self.assertIn("1  ~/models/big/Big-00001-of-00002.gguf", said)
         self.assertIn("ollama pull nomic-embed-text", said)
         self.assertNotIn("Mine", said)
         with mock.patch.object(ai, "models", list), mock.patch.object(ai.machine, "memory", lambda: 8):
@@ -72,7 +72,7 @@ class AiTest(unittest.TestCase):
         with mock.patch.object(ai.qwen, "MODEL", self.models / "Small-Q4.gguf"), mock.patch.object(ai, "ollama", lambda: ["nomic-embed-text:latest"]), \
                 mock.patch.object(ai.machine, "installed", lambda p: True):
             said = "\n".join(ai.look())
-        self.assertIn("* 1  ~/models/Small-Q4.gguf", said)
+        self.assertIn("* 2  ~/models/Small-Q4.gguf", said)
         self.assertEqual((said.count("✓"), "Try it" in said), (3, True))
 
     def test_terminal(self):

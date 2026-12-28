@@ -39,6 +39,7 @@ import night   # noqa: E402
 import plugins # noqa: E402
 import qwen    # noqa: E402
 import recall  # noqa: E402
+import search  # noqa: E402
 import work as worklog  # noqa: E402
 import worker  # noqa: E402
 
@@ -908,13 +909,17 @@ class Control:
 
     def _grep(self, a):
         p = self.readable(a.get("path") or str(self.workdir or aglow.place.DATA))
-        cmd = ["rg", "-n", "-S", "--max-count", "5", "--max-columns", "200"]
-        if a.get("glob"):
-            cmd += ["-g", a["glob"]]
-        for d in qwen.PRIVATE:
-            cmd += ["-g", f"!{d}/**"]
-        r = subprocess.run([*cmd, "-e", a["pattern"], str(p)], capture_output=True, text=True, timeout=30, encoding="utf-8")
-        lines = [l for l in r.stdout.splitlines() if not qwen.is_private(Path(l.split(":", 1)[0]))]
+        if machine.WINDOWS or not shutil.which("rg"):              # its rules for folders don't know C:\\
+            lines = search.grep(p, a["pattern"], a.get("glob"))
+        else:
+            cmd = ["rg", "-n", "-S", "--null", "--with-filename", "--max-count", "5", "--max-columns", "200"]
+            if a.get("glob"):
+                cmd += ["-g", a["glob"]]
+            for d in qwen.PRIVATE:
+                cmd += ["-g", f"!{d}/**"]
+            r = subprocess.run([*cmd, "-e", a["pattern"], str(p)], capture_output=True, text=True, timeout=30, encoding="utf-8", errors="replace")
+            found = [l.split("\0", 1) for l in r.stdout.splitlines() if "\0" in l]
+            lines = [f"{f}:{text}" for f, text in found if not qwen.is_private(Path(f))]
         return "\n".join(short(l) for l in lines[:80])[:5000] or "no matches"
 
     def _search_apps(self, a):

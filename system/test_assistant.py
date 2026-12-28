@@ -480,9 +480,9 @@ class ClaudeParseTests(unittest.TestCase):
         self.assertNotIn("Write", cmd)
         self.assertIn("default", cmd)
         for folder in claude.qwen.PRIVATE:  # private folders are blocked by rule, not only by the prompt
-            self.assertIn(f"Read(/{folder}/**)", cmd)
+            self.assertIn(f"Read(/{claude.posix(folder)}/**)", cmd)
         cmd = claude.command("t", "/tmp", "edit", session="s")
-        self.assertIn(f"Read(/{claude.qwen.PRIVATE[0]}/**)", cmd)
+        self.assertIn(f"Read(/{claude.posix(claude.qwen.PRIVATE[0])}/**)", cmd)
         self.assertIn("Edit", cmd)
         self.assertEqual(cmd[cmd.index("--resume") + 1], "s")
 
@@ -631,6 +631,13 @@ class LoopTests(unittest.TestCase):
         self.a.ask(self.a.routine("/evening"), shown="/evening")
         self.assertEqual(self.a.title(), "/evening")
         self.assertFalse(self.a.control.his_words("Open inbox items"))          # the routine's text is not his words
+
+    def test_a_file_in_the_words_of_windows(self):
+        with mock.patch.object(assistant.machine, "WINDOWS", True):
+            words = __import__("importlib").util.spec_from_file_location("assistant_on_windows", assistant.__file__)
+            other = __import__("importlib").util.module_from_spec(words)
+            words.loader.exec_module(other)
+        self.assertEqual([m[1] or m[2] for m in other.MENTION.finditer(r'see @C:\Users\me\a.md and @"C:\my notes\b.md", mail me@x.org')], [r"C:\Users\me\a.md", r"C:\my notes\b.md"])
 
     def test_mentioned_files_are_not_his_words(self):
         self.w.write("00_Inbox/a.md", "You were very productive today")

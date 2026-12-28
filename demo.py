@@ -169,7 +169,7 @@ def enter(home, model="", kind=""):
 def main(kind=""):
     with tempfile.TemporaryDirectory(prefix="aglow-demo-", ignore_cleanup_errors=True) as tmp:
         try:
-            enter(build(Path(tmp)), own_model(), kind)
+            enter(build(Path(tmp).resolve()), own_model(), kind)
             sys.argv = [str(SYSTEM / "tui.py")]
             runpy.run_path(sys.argv[0], run_name="__main__")
         finally:

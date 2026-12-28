@@ -34,7 +34,7 @@ class Base(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("AGLOW_", "XDG_"))}
         for p in (mock.patch.object(place, "HOME", self.home), mock.patch.object(place, "DATA", self.home / "aglow-notes"),
                   mock.patch.object(place, "CONFIG", self.config), mock.patch.object(place, "STATE", self.home / ".cache/aglow-tui"),
-                  mock.patch.object(plugins, "_current", None), mock.patch.dict(os.environ, {**env, "HOME": str(self.home)}, clear=True)):
+                  mock.patch.object(plugins, "_current", None), mock.patch.dict(os.environ, firstrun.machine.set_home(self.home, env), clear=True)):
             p.start()
             self.addCleanup(p.stop)
 
@@ -67,7 +67,8 @@ class SetupTest(Base):
         vault = self.home / "aglow-notes/vault"
         self.assertEqual(sorted(p.name for p in vault.iterdir()), sorted([*aglow.VAULT_FOLDERS, "Start here.md"]))
         self.assertEqual([p.name for p in self.cfg()["paths"].values() if not p.exists()], [])
-        self.assertEqual((vault / "06_Private").stat().st_mode & 0o777, 0o700)
+        if os.name != "nt":                                            # there nobody else can open his home folder anyway
+            self.assertEqual((vault / "06_Private").stat().st_mode & 0o777, 0o700)
         self.assertEqual(place.own_settings(), {})                     # only comments: everything is standard
         self.assertIn(str(CODE / "config.toml"), self.settings.read_text(encoding="utf-8"))
         self.assertIn("Start Aglow:", said)
@@ -157,15 +158,22 @@ class SetupTest(Base):
         """A path the user wrote himself is never made: it can be a typing mistake, or a disk that is not there."""
         (self.home / "Vault").mkdir()
         self.settings.parent.mkdir(parents=True)
-        self.settings.write_text(f'[paths]\nvault = "{self.home}/Vault"\ntimeline = "{self.home}/disk/Dates.md"\n', encoding="utf-8")
+        self.settings.write_text(f'[paths]\nvault = "{self.home.as_posix()}/Vault"\ntimeline = "{self.home.as_posix()}/disk/Dates.md"\n', encoding="utf-8")
         code, said = self.run_it("--yes")
         self.assertEqual((code, (self.home / "disk").exists()), (0, False))
         self.assertIn("~/disk/Dates.md is not there", said)
         self.assertTrue((self.home / "Vault/00_Inbox").is_dir())
         self.assertFalse((self.home / "Vault/Start here.md").exists())
-        self.settings.write_text(f'[paths]\nvault = "{self.home}/disk/Vault"\n', encoding="utf-8")
+        self.settings.write_text(f'[paths]\nvault = "{self.home.as_posix()}/disk/Vault"\n', encoding="utf-8")
         self.assertIn("your vault ~/disk/Vault is not there", self.run_it("--yes")[1])
         self.assertFalse((self.home / "disk").exists())
+
+
+    def test_a_windows_path_in_the_settings(self):
+        self.settings.parent.mkdir(parents=True)
+        self.settings.write_text('[paths]\nvault = "C:\\Users\\me\\Vault"\n', encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, r"config.toml is not valid.*A path needs / or two"):
+            place.own_settings()
 
 
 class RefuseTest(Base):
@@ -334,8 +342,12 @@ class PartsTest(Base):
 class WholeProgramTest(Base):
     """The real programs, each in its own process, after a setup with another notes folder."""
 
+    def env(self):
+        """Almost nothing of the real one. Python does not start on Windows without SYSTEMROOT."""
+        return firstrun.machine.set_home(self.home, {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "TEMP", "TMP") if k in os.environ})
+
     def aglow(self, file, *args):
-        r = subprocess.run([sys.executable, "-I", str(CODE / file), *args], env={"HOME": str(self.home), "PATH": os.environ["PATH"]}, capture_output=True, text=True, timeout=60, encoding="utf-8")
+        r = subprocess.run([sys.executable, "-X", "utf8", "-I", str(CODE / file), *args], env=self.env(), capture_output=True, text=True, timeout=60, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r.stdout
 
@@ -349,7 +361,7 @@ class WholeProgramTest(Base):
         self.assertIn("Fair in", (self.home / "My notes/vault/Home.md").read_text(encoding="utf-8"))
         private = subprocess.run(
             [sys.executable, "-c", f"import sys; sys.path.insert(0, {str(CODE)!r}); import qwen, json; print(json.dumps([str(p) for p in qwen.PRIVATE]))"],
-            env={"HOME": str(self.home), "PATH": os.environ["PATH"]}, capture_output=True, text=True, timeout=60, encoding="utf-8").stdout
+            env=self.env(), capture_output=True, text=True, timeout=60, encoding="utf-8").stdout
         self.assertIn(str(self.home / "My notes/vault/06_Private"), json.loads(private))
         self.assertFalse((self.home / "aglow-notes").exists())
 

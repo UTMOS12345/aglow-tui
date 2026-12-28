@@ -27,7 +27,7 @@ def grade(subject, percent, grade_, need, target, **kw):
 
 class IBTest(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)         # Windows: a script in the background still has its file
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "plan.json"
         self.tasks = Path(tmp.name) / "tasks.json"

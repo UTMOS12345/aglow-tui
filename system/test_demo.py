@@ -19,10 +19,13 @@ from datetime import date
 cfg = aglow.load_config()
 reg = plugins.current()
 reg.loaded()
-from aglow_plugin_convert import convert
-print(json.dumps({"home": str(place.DATA), "problems": reg.problems, "on": sorted(reg.on), "drafts": [n["title"] for _, n in convert.staged()],
+convert = None
+if "convert" in reg.on:
+    from aglow_plugin_convert import convert
+staged = convert.staged() if convert else []
+print(json.dumps({"home": str(place.DATA), "problems": reg.problems, "on": sorted(reg.on), "drafts": [n["title"] for _, n in staged],
                   "cards": len(memory.load(cfg)), "blocks": len(work.read_log(cfg).finished if hasattr(work.read_log(cfg), "finished") else work.read_events(cfg)[0]),
-                  "deadlines": len(aglow.read_deadlines(cfg, date.today())[0]), "model": str(qwen.MODEL), "text": convert.note_path(*convert.staged()[0]).exists()}))
+                  "deadlines": len(aglow.read_deadlines(cfg, date.today())[0]), "model": str(qwen.MODEL), "text": not convert or convert.note_path(*staged[0]).exists()}))
 """
 
 
@@ -34,9 +37,10 @@ class DemoTest(unittest.TestCase):
             model.touch()
             r = subprocess.run([sys.executable, "-c", LOOK, str(ROOT), str(home), str(model)], capture_output=True, text=True, timeout=60, encoding="utf-8")
             self.assertEqual(r.returncode, 0, r.stderr[-1500:])
+            here = ["convert"] if sys.platform == "linux" else []         # the converter runs only there
             x = json.loads(r.stdout.splitlines()[-1])
-            self.assertEqual((x["home"], x["problems"], x["on"]), (str(home / "aglow-notes"), {}, ["convert", "ib", "telescope"]))
-            self.assertEqual((x["drafts"], x["text"], x["model"]), (["Pendulum lab - measuring g"], True, str(model)))
+            self.assertEqual((x["home"], x["problems"], x["on"]), (str(home / "aglow-notes"), {}, [*here, "ib", "telescope"]))
+            self.assertEqual((x["drafts"], x["text"], x["model"]), (["Pendulum lab - measuring g"] if here else [], True, str(model)))
             self.assertGreaterEqual(x["cards"], 8)
             self.assertGreaterEqual(x["blocks"], 10)
             self.assertEqual(x["deadlines"], 4)

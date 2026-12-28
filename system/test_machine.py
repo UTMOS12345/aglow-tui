@@ -345,6 +345,19 @@ class RealWindowsTest(Base):
         r = subprocess.run([str(HERE / "bin/aglow.cmd"), "help"], capture_output=True, text=True, encoding="utf-8", timeout=120)
         self.assertIn("aglow setup", r.stdout, r.stderr)
 
+    def test_the_short_name_of_a_private_folder(self):
+        import ctypes
+        folder, name = self.root / "a folder with a long name/06_Private", ctypes.create_unicode_buffer(500)
+        folder.mkdir(parents=True)
+        (folder / "diary.md").touch()
+        ctypes.windll.kernel32.GetShortPathNameW(str(folder), name, 500)
+        with mock.patch.object(qwen, "PRIVATE", [folder]):
+            for text in (name.value, str(folder).upper(), str(folder).replace("\\", "/"), "\\\\?\\" + str(folder), str(folder / "../06_PRIVATE.")):
+                self.assertTrue(qwen.is_private(Path(text) / "diary.md"), text)
+        r = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(HERE)!r}); import place; print(place.HOME)"], capture_output=True, text=True, encoding="utf-8",
+                           env={**os.environ, "USERPROFILE": str(Path(name.value).parent)})
+        self.assertEqual(r.stdout.strip(), str(folder.parent), r.stderr)
+
     def test_a_short_name_of_a_folder_is_the_same_folder(self):
         self.assertTrue(Path(str(self.root).upper()).resolve() == self.root)
 

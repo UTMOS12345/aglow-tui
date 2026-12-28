@@ -5,6 +5,7 @@
     search.py flipflop inductor
 """
 
+import fnmatch
 import math
 import os
 import re
@@ -20,6 +21,7 @@ STOP = {"the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "is", "are
         "it", "this", "that", "with", "as", "at", "by", "from", "not", "no", "but", "if", "so",
         "do", "does", "i", "you", "my", "your", "we"}
 
+NO_TEXT = {"node_modules", "__pycache__", "venv"}
 MAX_BYTES = 2_000_000  # files larger than this are skipped
 K1, B = 1.5, 0.75
 WORD = re.compile(r"[^\W_]+", re.UNICODE)
@@ -55,6 +57,37 @@ def iter_docs(roots, skip=()):
                 if qwen.is_private(path):
                     continue
                 yield path
+
+
+def grep(root, pattern, glob=None, per_file=5, limit=80, seconds=30):
+    """["file:line: text"] for a regex in all text files under root. Small letters find big ones, too. Hidden and private folders
+    are not entered. Slower than ripgrep, but there on every computer."""
+    flags = 0 if any(c.isupper() for c in pattern) else re.I
+    try:
+        wanted = re.compile(pattern, flags)
+    except re.error:
+        wanted = re.compile(re.escape(pattern), flags)
+    root, out, end = Path(root), [], time.monotonic() + seconds
+
+    def files():
+        if root.is_file():
+            yield root
+        for folder, dirs, names in os.walk(root):
+            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in NO_TEXT and not qwen.is_private(Path(folder) / d))
+            yield from (Path(folder) / n for n in sorted(names) if not n.startswith("."))
+    for f in files():
+        if len(out) >= limit or time.monotonic() > end:
+            break
+        if glob and not (fnmatch.fnmatch(f.name, glob) or f.is_relative_to(root) and fnmatch.fnmatch(f.relative_to(root).as_posix(), glob)):
+            continue
+        try:
+            if f.stat().st_size > MAX_BYTES or qwen.is_private(f) or b"\0" in (data := f.read_bytes())[:8000]:
+                continue
+        except OSError:
+            continue
+        hits = [f"{f}:{n}:{line[:200]}" for n, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1) if wanted.search(line[:2000])]
+        out += hits[:per_file]
+    return out[:limit]
 
 
 def snippet(path_text, terms):

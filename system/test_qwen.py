@@ -166,8 +166,12 @@ class CrashedServerTest(unittest.TestCase):
     def crashed(self):
         """A server that has ended, but that nobody has looked at yet (a zombie), as after an out-of-memory kill."""
         p = subprocess.Popen([sys.executable, "-c", "pass", "llama-server"])
-        os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT)
-        qwen.PIDFILE.write_text(str(p.pid), encoding="utf-8")
+        if os.name == "nt":
+            p.wait()                             # Windows has no zombies; this process still holds the number
+            self.started.append(p)
+        else:
+            os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT)
+        qwen.PIDFILE.write_text(f"{p.pid} 1", encoding="utf-8")
         return p.pid
 
     def test_a_crashed_server_is_not_running(self):
@@ -186,7 +190,7 @@ class CrashedServerTest(unittest.TestCase):
 
     def test_no_model_and_no_program_are_said_clearly(self):
         with mock.patch.object(qwen, "healthy", return_value=False):
-            with mock.patch.object(qwen, "MODEL", Path("/nowhere/x.gguf")), self.assertRaisesRegex(RuntimeError, r"/nowhere/x.gguf is not there.*aglow ai"):
+            with mock.patch.object(qwen, "MODEL", Path("/nowhere/x.gguf")), self.assertRaisesRegex(RuntimeError, r"nowhere.x.gguf is not there.*aglow ai"):
                 qwen.start()
             with mock.patch.object(qwen.shutil, "which", return_value=None), self.assertRaisesRegex(RuntimeError, "llama.cpp"):
                 qwen.start()

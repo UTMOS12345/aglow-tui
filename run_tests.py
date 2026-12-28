@@ -63,8 +63,9 @@ def main(words):
         jobs += [(f, i, n) for i in range(n)]
     jobs.sort(key=lambda j: -j[0].stat().st_size / j[2])
     t0, ran, skipped, bad = time.time(), 0, 0, []
-    with tempfile.TemporaryDirectory(prefix="aglow-tests-") as tmp, ThreadPoolExecutor(max(2, (os.cpu_count() or 4) * 2 // 3)) as pool:
-        env = {**os.environ, "AGLOW_HOME": f"{tmp}/notes", "AGLOW_CONFIG": f"{tmp}/config", "AGLOW_STATE": f"{tmp}/state"}
+    tempfile.tempdir = os.path.realpath(tempfile.gettempdir())             # Windows: the long name, not C:\\Users\\ALEXAN~1
+    with tempfile.TemporaryDirectory(prefix="aglow-tests-", ignore_cleanup_errors=True) as tmp, ThreadPoolExecutor(max(2, (os.cpu_count() or 4) * 2 // 3)) as pool:
+        env = {**os.environ, "AGLOW_HOME": f"{tmp}/notes", "AGLOW_CONFIG": f"{tmp}/config", "AGLOW_STATE": f"{tmp}/state", **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), tempfile.tempdir)}
         env.pop("AGLOW_TUI_CONFIG", None)
 
         def run(job):

@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import io
+import os
 import re
 import sys
 import tempfile
@@ -195,7 +196,7 @@ class VaultTest(Base):
         (self.notes / "diary").mkdir(parents=True)
         (self.notes / "Friction.md").write_text("# Friction\n\nThe friction angle is arctan of mu.\n", encoding="utf-8")
         (self.notes / "diary/secret.md").write_text("friction flamingo\n", encoding="utf-8")
-        self.toml = f'title = "Physics"\n[vault]\nfolder = "{self.notes}"\nprivate = ["diary"]\nweight = 1.3\n'
+        self.toml = f'title = "Physics"\n[vault]\nfolder = "{self.notes.as_posix()}"\nprivate = ["diary"]\nweight = 1.3\n'
 
     def test_settings_get_the_folder(self):
         self.make("science", self.toml)
@@ -211,7 +212,7 @@ class VaultTest(Base):
     def test_private_folder_behind_a_link(self):
         link = self.root / "link"
         link.symlink_to(self.notes)
-        self.make("science", self.toml.replace(str(self.notes), str(link)))
+        self.make("science", self.toml.replace(self.notes.as_posix(), link.as_posix()))
         with mock.patch.object(qwen, "PRIVATE", self.reg("science").private()):
             self.assertTrue(qwen.is_private(link / "diary/secret.md"))
             self.assertTrue(qwen.is_private(self.notes / "diary/secret.md"))
@@ -463,7 +464,7 @@ class TerminalTest(Base):
         self.assertEqual(place.settings()["plugins"]["on"], [])
 
     def test_new_vault(self):
-        notes = self.root / 'My "best" notes'
+        notes = self.root / ("My 'best' notes" if os.name == "nt" else 'My "best" notes')
         notes.mkdir()
         self.assertEqual(self.run_it("new", "mine", "--vault", str(notes))[0], 0)
         self.run_it("on", "mine")

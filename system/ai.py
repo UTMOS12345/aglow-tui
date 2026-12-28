@@ -51,7 +51,7 @@ def models():
     """The chat models on this computer, [path]. Private folders are not looked at."""
     found = {}
     for folder in folders():
-        for f in sorted(folder.rglob("*.gguf")):
+        for f in sorted(folder.rglob("*.gguf"), key=lambda f: f.as_posix().lower()):
             if not NO_CHAT.search(f.name) and f.is_file() and not qwen.is_private(f):
                 found.setdefault(f.resolve(), f)
     return list(found.values())

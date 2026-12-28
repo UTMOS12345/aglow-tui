@@ -2,6 +2,9 @@
 """What the agent can do in Aglow: levels, rules, every action, and taking it back."""
 
 import json
+import os
+import shutil
+import subprocess
 import unittest
 from datetime import date, datetime, timedelta
 from unittest import mock
@@ -466,10 +469,38 @@ class LookTests(Case):
             with self.assertRaises(Refused):
                 self.c.run("read_file", a)
         self.assertNotIn("06_Private", self.c.run("list_dir", {"path": str(self.w.vault)}))
-        self.assertEqual(self.c.run("grep", {"pattern": "flamingo", "path": str(self.w.vault)}), "no matches")
+        for program in (shutil.which("rg"), None):                    # with ripgrep and without it
+            with self.subTest(program), mock.patch.object(control.shutil, "which", lambda p: program):
+                self.assertEqual(self.c.run("grep", {"pattern": "flamingo", "path": str(self.w.vault)}), "no matches")
         self.assertNotIn("flamingo", self.c.run("recall", {"query": "secret flamingo"}))
         with self.assertRaises(Refused):
             self.c.run("read_file", {"path": "/etc/passwd"})
+
+
+    def test_grep(self):
+        self.w.write("03_Knowledge/a b.md", "one\nTwo Servos: 5 V\n" + "servo\n" * 9)
+        self.w.write("03_Knowledge/code.py", "servo = 1\n")
+        for program in (shutil.which("rg"), None):
+            with self.subTest(program), mock.patch.object(control.shutil, "which", lambda p: program):
+                here = str(self.w.vault / "03_Knowledge")
+                found = self.c.run("grep", {"pattern": "servos?:", "path": here})
+                self.assertRegex(found, r"a b\.md:2:Two Servos: 5 V$")
+                self.assertEqual(self.c.run("grep", {"pattern": "servo", "path": here, "glob": "*.md"}).count("a b.md"), 5)
+                self.assertNotIn("code.py", self.c.run("grep", {"pattern": "servo", "path": here, "glob": "*.md"}))
+                self.assertIn("code.py:1:", self.c.run("grep", {"pattern": "servo", "path": here}))
+                self.assertIn("a b.md:2:", self.c.run("grep", {"pattern": "Servos", "path": f"{here}/a b.md"}))         # one file
+                self.assertEqual(self.c.run("grep", {"pattern": "SERVO", "path": here}), "no matches")
+
+    @unittest.skipIf(os.name == "nt" or not shutil.which("rg"), "no such name there, or no ripgrep")
+    def test_grep_in_a_folder_with_a_colon(self):
+        """The name of the file ends at the end of the name, not at the first colon: else a private folder is not seen as one (Windows: C:)."""
+        secret = self.w.vault / "x: y/06_Private/diary.md"
+        secret.parent.mkdir(parents=True)
+        secret.write_text("a flamingo\n", encoding="utf-8")
+        real = subprocess.run
+        with mock.patch.object(control.qwen, "PRIVATE", [*control.qwen.PRIVATE, secret.parent]), \
+                mock.patch.object(control.subprocess, "run", lambda cmd, **kw: real([c for i, c in enumerate(cmd) if "06_Private" not in c and cmd[min(i + 1, len(cmd) - 1)][:1] != "!"], **kw)):
+            self.assertEqual(self.c.run("grep", {"pattern": "flamingo", "path": str(self.w.vault)}), "no matches")
 
 
 class SystemTests(Case):

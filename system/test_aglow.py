@@ -359,7 +359,8 @@ class TestWriteSafe(unittest.TestCase):
         aglow.write_safe(link, "new\n")
         self.assertTrue(link.is_symlink())
         self.assertEqual(self.note.read_text(encoding="utf-8"), "new\n")
-        self.assertEqual(self.note.stat().st_mode & 0o777, 0o640)
+        if os.name != "nt":                      # Windows knows only "read-only"
+            self.assertEqual(self.note.stat().st_mode & 0o777, 0o640)
 
     @unittest.skipIf(getattr(os, "geteuid", lambda: 1)() == 0, "root may write everything")
     def test_read_only_note_is_refused(self):

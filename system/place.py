@@ -12,6 +12,8 @@ import re
 import tomllib
 from pathlib import Path
 
+if os.name == "nt":        # one name for each folder: C:\\Users\\Alexander and C:\\Users\\ALEXAN~1 are the same, and a folder can stand on a network disk
+    os.environ["USERPROFILE"] = os.path.realpath(Path.home())
 CODE = Path(__file__).resolve().parent
 HOME = Path.home()
 NOTES = "~/aglow-notes"
@@ -40,7 +42,8 @@ def own_settings():
     try:
         return tomllib.loads(f.read_text(encoding="utf-8"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
-        raise SystemExit(f"{f} is not valid: {e}") from None
+        path = " A path needs / or two \\\\ there, not one \\." if b"\\" in f.read_bytes() else ""
+        raise SystemExit(f"{f} is not valid: {e}.{path}") from None
 
 
 def _notes():
