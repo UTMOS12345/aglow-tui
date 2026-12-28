@@ -9,6 +9,8 @@ TEX = r"\documentclass{article}\usepackage{fontspec}\setmainfont{pala}[Extension
 xe = Path(os.path.realpath(machine.program("xelatex")))
 tree = xe.parents[2]
 winbox.allow_program(xe)
+winbox.prove()
+begin = winbox._start
 k = ctypes.WinDLL("kernel32", use_last_error=True)
 def define(name):
     ok = k.DefineDosDeviceW(ctypes.c_uint32(1 | 8), name, "\\??\\" + str(tree))
@@ -21,7 +23,10 @@ def run(name, cmd, called=None, processes=8, env=None, files={}):
             (Path(tmp) / f).write_text(t)
         real, t = winbox.subprocess.list2cmdline, time.time()
         try:
-            with mock.patch.object(winbox.subprocess, "list2cmdline", lambda c: real([called or c[0], *list(c)[1:]])):
+            def start(c, *more, **kw):                     # only this one start gets another first word
+                with mock.patch.object(winbox.subprocess, "list2cmdline", lambda w: real([called or c[0], *map(str, c[1:])])):
+                    return begin(c, *more, **kw)
+            with mock.patch.object(winbox, "_start", start):
                 code = winbox.run(cmd, tmp, stdout=said, stderr=said, seconds=60, memory=4096, disk=400_000_000, processes=processes, env=env)
         except Exception as x:
             code = -1; said.write(repr(x).encode())
