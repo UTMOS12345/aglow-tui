@@ -139,7 +139,7 @@ class InstallTest(unittest.TestCase):
         self.assertNotIn("--accept", " ".join(map(" ".join, ran)))            # he reads and accepts the terms himself
 
     def test_nothing_to_do(self):
-        every = ("pandoc", "magick", "pdftotext", "tesseract", "xelatex")
+        every = ("pandoc", "magick", "pdftoppm", "tesseract", "xelatex")
         self.assertEqual(self.go(every, ["--yes"])[:2], (False, []))
         self.assertIn("did not work", self.go(every, ["--yes"], code=1, latex=["pgf"])[2])
 

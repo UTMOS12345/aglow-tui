@@ -17,7 +17,7 @@ LATEX = {**{x: f"{x}.sty" for x in ("adjustbox", "booktabs", "braket", "cancel",
                                     "pgf", "tcolorbox", "titlesec", "trimspaces", "unicode-math", "upquote", "varwidth", "xurl")},
          "tikzfill": "tikzfill.image.sty", "dejavu": "DejaVuSansMono.ttf", "tex-gyre": "texgyrepagella-regular.otf", "tex-gyre-math": "texgyrepagella-math.otf"}
 TINYTEX = "https://tinytex.yihui.org/install-bin-windows.ps1"
-WINGET = {"pandoc": "pandoc", "magick": "ImageMagick", "pdftotext": "Poppler", "tesseract": "Tesseract"}
+WINGET = {"pandoc": "pandoc", "magick": "ImageMagick", "pdftoppm": "Poppler", "tesseract": "Tesseract"}
 
 
 def latex_missing():
@@ -53,7 +53,7 @@ def main(argv=None):
     if not todo:
         print("\n".join(lacks) or "everything is there")
         return bool(lacks)
-    print("The converter needs these programs:\n" + "\n".join(f"  {what}" for what, _ in todo) + "\nThey come from the internet, about 400 MB in all.")
+    print("The converter needs these programs:\n" + "\n".join(f"  {what}" for what, _ in todo) + "\nThey come from the internet, about 250 MB in all.")
     if "--yes" not in argv and input("Install them now? [y/N] ").strip().lower() not in ("y", "yes"):
         print("nothing was installed")
         return 1

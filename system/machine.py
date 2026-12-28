@@ -331,16 +331,32 @@ def memory():
 
 
 TEX = ("$APPDATA/TinyTeX/bin/windows", "$ProgramData/TinyTeX/bin/windows")
-POPPLER = ("$LOCALAPPDATA/Microsoft/WinGet/Links", "$LOCALAPPDATA/Microsoft/WinGet/Packages/oschwartz10612.Poppler*/poppler-*/Library/bin")
+POPPLER = {"pdftotext", "pdfinfo", "pdfimages", "pdftohtml", "pdfunite"}          # they come with pdftoppm
 PLACES = {"pandoc": ("$LOCALAPPDATA/Pandoc", "$ProgramFiles/Pandoc"), "magick": ("$ProgramFiles/ImageMagick-7*",),
           "tesseract": ("$ProgramFiles/Tesseract-OCR", "$LOCALAPPDATA/Programs/Tesseract-OCR"),
-          **dict.fromkeys(("xelatex", "kpsewhich", "tlmgr"), TEX), **dict.fromkeys(("pdftotext", "pdftoppm", "pdfinfo", "pdfimages", "pdftohtml"), POPPLER)}
+          **dict.fromkeys(("xelatex", "kpsewhich", "tlmgr"), TEX),
+          "pdftoppm": ("$LOCALAPPDATA/Microsoft/WinGet/Packages/oschwartz10612.Poppler*/poppler-*/Library/bin",)}
+
+
+def _path_now():
+    """Windows: the folders for programs as they are now. This program still has the ones from its start, so it misses what was just installed."""
+    import winreg
+    found = []
+    for root, key in ((winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"), (winreg.HKEY_CURRENT_USER, "Environment")):
+        with contextlib.suppress(OSError), winreg.OpenKey(root, key) as k:
+            found.append(os.path.expandvars(winreg.QueryValueEx(k, "Path")[0]))
+    return ";".join(found)
 
 
 def program(name):
-    """The full path of a program, or None. On Windows also where its installer puts it: some never enter it into the PATH,
-    and a terminal that is open does not learn of a new one."""
-    if (found := shutil.which(name)) or not WINDOWS:
+    """The full path of a program, or None. On Windows also one that was installed after the start of this program, and one whose
+    installer does not tell Windows where it is (Tesseract)."""
+    if not WINDOWS:
+        return shutil.which(name)
+    if name in POPPLER and (main := program("pdftoppm")):          # Git for Windows has a pdftotext too, but an old one
+        beside = Path(main).with_name(name + ".exe")
+        return str(beside) if beside.is_file() else None
+    if found := shutil.which(name) or shutil.which(name, path=_path_now()):
         return found
     for place in PLACES.get(name, ()):
         first, _, rest = place[1:].partition("/")

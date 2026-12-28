@@ -238,11 +238,28 @@ class WordTest(Base):
                      "local/Microsoft/WinGet/Packages/oschwartz10612.Poppler_Microsoft.Winget.Source_8wekyb3d8bbwe/poppler-26.09.0/Library/bin/pdftotext.exe"):
             (self.root / file).touch()
         self.enterContext(mock.patch.object(machine.shutil, "which", return_value=None))
+        self.enterContext(mock.patch.object(machine, "_path_now", return_value=""))
+        (self.root / "local/Microsoft/WinGet/Packages/oschwartz10612.Poppler_Microsoft.Winget.Source_8wekyb3d8bbwe/poppler-26.09.0/Library/bin/pdftoppm.exe").touch()
         self.enterContext(mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.root / "local"), "APPDATA": str(self.root / "roaming"), "ProgramFiles": str(self.root / "files")}))
         found = {x: Path(machine.program(x)).relative_to(self.root).as_posix() if machine.program(x) else None for x in ("pandoc", "magick", "tlmgr", "pdftotext", "tesseract", "git")}
         self.assertEqual((found["pandoc"], found["magick"], found["tlmgr"]), ("local/Pandoc/pandoc.exe", "files/ImageMagick-7.1.2-Q16/magick.exe", "roaming/TinyTeX/bin/windows/tlmgr.bat"))
         self.assertTrue(found["pdftotext"].endswith("Library/bin/pdftotext.exe"))
         self.assertEqual((found["tesseract"], found["git"], machine.tool("git"), machine.installed("pandoc")), (None, None, "git", True))
+
+    def test_poppler_from_one_folder(self):
+        """Git for Windows has an old pdftotext in the PATH. With the real one installed it must not be taken."""
+        self.windows()
+        (self.root / "poppler").mkdir()
+        for name in ("pdftoppm.exe", "pdftotext.exe"):
+            (self.root / "poppler" / name).touch()
+        self.enterContext(mock.patch.object(machine, "_path_now", return_value="new"))
+        there = {"pdftotext": "C:/Git/pdftotext.exe"}
+        self.enterContext(mock.patch.object(machine.shutil, "which", lambda x, path=None: {**there, "pdftoppm": str(self.root / "poppler/pdftoppm.exe")}.get(x) if path == "new" else there.get(x)))
+        self.assertEqual((machine.program("pdftotext"), machine.program("pdfinfo")), (str(self.root / "poppler/pdftotext.exe"), None))
+
+    @unittest.skipUnless(machine.WINDOWS, "the list stands in the registry of Windows")
+    def test_the_list_of_folders_now(self):
+        self.assertIn("system32", machine._path_now().lower())
 
     @unittest.skipUnless(machine.WINDOWS, "only Windows looks for programs in the current folder")
     def test_no_program_from_the_current_folder(self):

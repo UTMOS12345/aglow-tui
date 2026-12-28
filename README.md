@@ -130,7 +130,7 @@ It needs pandoc, LaTeX, ImageMagick, Poppler and Tesseract. On Linux take them f
 ```sh
 aglow plugin on convert
 uv sync --extra convert
-aglow convert install       # Windows: shows what is missing and installs it after your yes (about 400 MB)
+aglow convert install       # Windows: shows what is missing and installs it after your yes (about 250 MB)
 aglow doctor
 ```
 
