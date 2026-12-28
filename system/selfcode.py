@@ -92,7 +92,7 @@ class Copy:
                 return 1, "stopped by him"
             # each file in its own process: one file's fakes can't break another one
             where = f"{python} -W ignore -m unittest {self.words(file)}"
-            cmd = f"export HOME=$(mktemp -d); cd system && {where} 2>&1 | tail -n 40"       # /tmp of the sandbox: nothing they write stays
+            cmd = f"export HOME=$(mktemp -d) PYTHONDONTWRITEBYTECODE=1; cd system && {where} 2>&1 | tail -n 40"       # /tmp of the sandbox: nothing they write stays
             try:
                 r = subprocess.run(worker.sandbox_cmd(cmd, job), capture_output=True, text=True, timeout=LIMIT)
             except subprocess.TimeoutExpired:

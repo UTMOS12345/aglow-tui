@@ -4,6 +4,7 @@ import random
 import shutil
 import sqlite3
 import tempfile
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -404,10 +405,10 @@ class SandboxTest(unittest.TestCase):
         r = cc_.run_script(f"print(len(open({str(secret)!r}).read()))")
         self.assertNotEqual(r["code"], 0)
         self.assertIn("FileNotFoundError", r["stderr"])
-        r = cc_.run_script(f"import os\nprint(sorted(os.listdir({str(Path.home())!r})))")
-        self.assertLessEqual(set(eval(r["stdout"])), {root.name, ".local"})      # only the way to the interpreter
-        r = cc_.run_script(f"import os\nprint(sorted(os.listdir({str(root)!r})))")
-        self.assertEqual(eval(r["stdout"]), [".venv"])
+        seen = "import os\nprint(sorted(os.listdir({0!r})) if os.path.isdir({0!r}) else [])"      # the system's Python: there is no home at all
+        way = {p for d in (root, Path(sys.executable).resolve()) if d.is_relative_to(Path.home()) for p in d.relative_to(Path.home()).parts[:1]}
+        self.assertLessEqual(set(eval(cc_.run_script(seen.format(str(Path.home())))["stdout"])), way | {".local"})      # only the way to the interpreter
+        self.assertEqual(eval(cc_.run_script(seen.format(str(root)))["stdout"]), [".venv"])
 
     def test_no_network(self):
         import socket

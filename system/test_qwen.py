@@ -151,7 +151,8 @@ class CrashedServerTest(unittest.TestCase):
             if "watchdog" not in cmd:
                 self.started.append(popen(cmd, **kw))
                 return self.started[-1]
-        for target, name, new in ((qwen, "STATE", state), (qwen, "LOG", state / "log"), (qwen, "PIDFILE", state / "pid"),
+        (state / "model.gguf").touch()
+        for target, name, new in ((qwen, "MODEL", state / "model.gguf"), (qwen.shutil, "which", lambda x: f"/usr/bin/{x}"), (qwen, "STATE", state), (qwen, "LOG", state / "log"), (qwen, "PIDFILE", state / "pid"),
                                   (qwen, "LAST_USED", state / "used"), (qwen.subprocess, "Popen", start_process),
                                   (qwen.time, "sleep", lambda s: sleep(0.01))):
             p = mock.patch.object(target, name, new)
@@ -182,6 +183,14 @@ class CrashedServerTest(unittest.TestCase):
         self.assertNotIn(qwen.server_pid(), (None, old))
         self.assertEqual(qwen.stop(), "stopped")
         self.assertIsNone(qwen.server_pid())
+
+    def test_no_model_and_no_program_are_said_clearly(self):
+        with mock.patch.object(qwen, "healthy", return_value=False):
+            with mock.patch.object(qwen, "MODEL", Path("/nowhere/x.gguf")), self.assertRaisesRegex(RuntimeError, r"/nowhere/x.gguf is not there.*\[qwen\]"):
+                qwen.start()
+            with mock.patch.object(qwen.shutil, "which", return_value=None), self.assertRaisesRegex(RuntimeError, "llama.cpp"):
+                qwen.start()
+        self.assertEqual(self.started, [])
 
     def test_a_server_that_dies_while_loading_is_reported_at_once(self):
         t0 = time.time()

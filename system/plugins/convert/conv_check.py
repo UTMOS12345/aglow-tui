@@ -39,6 +39,7 @@ from . import conv_common as cc
 from . import conv_steps
 import embed
 import qwen
+import worker
 import search
 
 BOOKS = cc.STATE / "books"
@@ -1494,8 +1495,11 @@ def sandbox_cmd(work, cache_writable=False):
     real = Path(os.path.realpath(cc.VENV_PY))                    # .../python/cpython-3.13.15-…/bin/python3.13
     link = Path(os.readlink(cc.VENV_PY)) if cc.VENV_PY.is_symlink() else real
     cmd = ["bwrap", "--die-with-parent", "--unshare-all", "--new-session", "--cap-drop", "ALL",
-           "--ro-bind", "/usr/lib", "/usr/lib", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64",
-           "--symlink", "lib", "/usr/lib64", "--proc", "/proc", "--dev", "/dev"]
+           *worker.system_folders("/usr/lib", "/usr/lib64", "/lib", "/lib64"), "--proc", "/proc", "--dev", "/dev"]
+    if real.is_relative_to("/usr"):                              # uv took the Python of the system: only that one program of /usr/bin
+        cmd += ["--ro-bind", str(real), str(real)]
+        if link != real and link.is_relative_to("/usr"):
+            cmd += ["--ro-bind", str(real), str(link)]
     seen = set()
     for home in (venv, real.parent.parent, link.parent.parent):
         if home != Path("/usr") and home not in seen and home.exists():

@@ -94,12 +94,22 @@ def resolve(path, job, write=False):
 
 # ---------- tools ----------
 
+def system_folders(*folders):
+    """bwrap's words for folders of the system as they are here: /lib64 is a link to usr/lib on Arch and to usr/lib64 on Debian and Fedora."""
+    out = []
+    for f in folders:
+        if os.path.islink(f):
+            out += ["--symlink", os.readlink(f), f]
+        elif os.path.isdir(f):
+            out += ["--ro-bind", f, f]
+    return out
+
+
 def sandbox_cmd(command, job):
     wd = job["workdir"]
     args = ["bwrap", "--die-with-parent", "--unshare-net", "--unshare-pid", "--new-session",
             "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc", "--ro-bind-try", "/opt", "/opt",
-            "--symlink", "usr/bin", "/bin", "--symlink", "usr/bin", "/sbin",
-            "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64",
+            *system_folders("/bin", "/sbin", "/lib", "/lib64"),
             "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
             "--setenv", "HOME", wd, "--setenv", "AGLOW_SANDBOX", "1", "--setenv", "PATH", "/usr/local/bin:/usr/bin",
             "--ro-bind-try", str(Path.home() / ".cache/uv"), str(Path.home() / ".cache/uv")]
