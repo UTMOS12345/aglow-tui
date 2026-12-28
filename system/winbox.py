@@ -261,7 +261,8 @@ def _start(cmd, work, env, streams, job, container, alone):
     who, reader = ctypes.create_string_buffer(container, len(container)), ctypes.create_string_buffer(READER, len(READER))
     may = (SidAndAttributes * 1)(SidAndAttributes(ctypes.addressof(reader), 4))                # 4 = switched on
     box = SecurityCapabilities(ctypes.addressof(who), may, 1, 0)
-    handles, jobs, none = (c_void_p * 3)(*streams), (c_void_p * 1)(job), c_uint32(1)           # 1 = may not start programs
+    once = list(dict.fromkeys(streams))                                                         # Windows refuses the same one twice
+    handles, jobs, none = (c_void_p * len(once))(*once), (c_void_p * 1)(job), c_uint32(1)      # 1 = may not start programs
     wanted = [(CONTAINER, box), (HANDLES, handles), (JOB, jobs)] + [(CHILDREN, none)] * alone
     size = c_size_t()
     k.InitializeProcThreadAttributeList(None, len(wanted), 0, byref(size))

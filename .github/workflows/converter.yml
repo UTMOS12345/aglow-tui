@@ -18,6 +18,7 @@ jobs:
       - name: The closed box holds
         run: uv run run_tests.py winbox
       - name: Switch it on, get its programs
+        if: ${{ !cancelled() }}
         run: |
           system\bin\aglow setup --yes | Out-Null
           system\bin\aglow plugin on convert
@@ -28,6 +29,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           system\bin\aglow doctor
       - name: A note becomes a PDF
+        if: ${{ !cancelled() }}
         run: |
           uv run --extra convert python -X utf8 .github/a_note.py out
           if ($LASTEXITCODE) { exit 1 }
@@ -38,4 +40,5 @@ jobs:
           path: out
           if-no-files-found: ignore
       - name: All tests of the converter
+        if: ${{ !cancelled() }}
         run: uv run --extra convert run_tests.py convert

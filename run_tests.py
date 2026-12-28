@@ -51,6 +51,7 @@ def cannot_run(plugin):
 
 
 def main(words):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")           # Windows: an error with a ✓ in it must be shown, too
     away = {d: why for d in SYSTEM.glob("plugins/*") if (d / "plugin.toml").exists() and (why := cannot_run(d))}
     files = [f for f in [*SYSTEM.glob("test_*.py"), *SYSTEM.glob("plugins/*/tests/test_*.py")]
              if (not words or any(w in f.relative_to(SYSTEM).as_posix() for w in words)) and not any(d in f.parents for d in away)]
