@@ -81,9 +81,11 @@ def check_tui_config():
         conf = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         return [Check("fail", "tui config", f"invalid JSON: {e}")]
+    if not isinstance(conf, dict):
+        return [Check("fail", "tui config", f"{path} holds no settings")]
     missing = [k for k in TUI_KEYS if k not in conf]
-    if missing:
-        return [Check("fail", "tui config", "missing keys: " + ", ".join(missing))]
+    if missing:                                      # after a setup with a type, before the first start
+        return [Check("ok", "tui config", f"{path} ({', '.join(missing)}: added when you open Aglow)")]
     return [Check("ok", "tui config", str(path))]
 
 

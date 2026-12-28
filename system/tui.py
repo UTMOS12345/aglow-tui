@@ -57,6 +57,7 @@ import night  # noqa: E402
 import firstrun  # noqa: E402
 import place  # noqa: E402
 import plugins  # noqa: E402
+import profiles  # noqa: E402
 from plate import FormScreen, Plate, TextScreen, mono  # noqa: E402
 import search  # noqa: E402
 import calview  # noqa: E402
@@ -78,17 +79,7 @@ BANNER = [" ▄▀█ █▀▀ █   █▀█ █ █ █", " █▀█ █▄
 
 DEFAULTS = {
     "dashboard": dl.default(),
-    "schedule": [
-        {"start": "07:30", "end": "08:00", "label": "Wake · breakfast · /morning", "source": ""},
-        {"start": "08:00", "end": "11:00", "label": "Main", "source": "main"},
-        {"start": "11:00", "end": "12:00", "label": "Break · lunch", "source": ""},
-        {"start": "12:00", "end": "14:00", "label": "Skills", "source": "skills"},
-        {"start": "14:00", "end": "15:30", "label": "School", "source": ""},
-        {"start": "15:30", "end": "19:00", "label": "Free", "source": ""},
-        {"start": "19:30", "end": "20:15", "label": "Study", "source": "physics"},
-        {"start": "21:45", "end": "22:15", "label": "Log + reflection", "source": ""},
-        {"start": "22:30", "end": "06:45", "label": "Sleep", "source": ""},
-    ],
+    "schedule": profiles.standard().schedule,
     "shortcuts": [
         {"key": "n", "label": "Nandgame", "cmd": "xdg-open https://nandgame.com"},
         {"key": "h", "label": "HDLBits", "cmd": "xdg-open https://hdlbits.01xz.net"},
@@ -2223,7 +2214,8 @@ class AglowApp(App):
         super().__init__()
         self.cfg = aglow.load_config()
         self.conf = load_json(CONF, None) or json.loads(json.dumps(DEFAULTS))
-        self.plates, self.views = dict(PLATES), dict(KEYS)       # with those of the plugins
+        wanted = self.cfg.get("screen", {}).get("views") or []                     # the screens of his type (aglow profile); empty = all
+        self.plates, self.views = dict(PLATES), {v: k for v, k in KEYS.items() if v == "dash" or not wanted or v in wanted}      # with those of the plugins
         self.plugins = plugins.current()
         panels = self.plugins.panels()
         wishes = {}                                              # {key: plugin}: who asks first gets it
@@ -2240,9 +2232,12 @@ class AglowApp(App):
         self.conf["dashboard"], self.conf_problems = dl.load(self.conf, self.plates)
         self.conf_problems += [f"plugin {n}: {why}" for n, why in self.plugins.problems.items()]
         self.conf.pop("plates", None)            # the old 2x2 setting, now part of "dashboard"
+        if lost := [v for v in wanted if v not in KEYS]:
+            self.conf_problems.append(f"there is no screen {', '.join(lost)} (views under [screen] in your settings)")
+        whole = all(k in self.conf for k in DEFAULTS)
         for k, v in DEFAULTS.items():
             self.conf.setdefault(k, v)
-        if not CONF.exists():
+        if not (whole and CONF.exists()):
             self.save_conf()
         self.state = load_json(STATE, {})
         self.qwen_state = "checking"
@@ -2250,6 +2245,18 @@ class AglowApp(App):
         self.goal_days = None               # not known, or no goal
         self.memory_line = ""
         self.view = "dash"
+
+    def shows(self, *names):
+        """Is one of these a screen of his type, or a panel on his dashboard?"""
+        return any(n in self.views or n in dl.names(self.conf["dashboard"]) for n in names)
+
+    @property
+    def local_ai(self):
+        """A type without chat and workers has no use for the model."""
+        return self.shows("chat", "agents")
+
+    def check_action(self, action, parameters):
+        return self.local_ai if action == "toggle_qwen" else super().check_action(action, parameters)
 
     def save_conf(self):
         save_json(CONF, self.conf)
@@ -2284,9 +2291,13 @@ class AglowApp(App):
             self.push_screen(review.ReviewScreen(self.cfg), lambda _: self.reload_all())
             return "the review is open"
         if name not in self.views:
-            raise control.Refused(f"there is no view {name}; there are {', '.join(self.views)}")
+            raise control.Refused(self.hidden(name) if name in KEYS else f"there is no view {name}; there are {', '.join(self.views)}")
         self.action_view(name)
         return f"he sees the view {name} now"
+
+    @staticmethod
+    def hidden(name):
+        return f"the screen {name} is hidden. To see it: “{name}” in views under [screen] in {place.nice(place.settings_file())}, or  aglow profile use full"
 
     def show_view(self, name):
         try:
@@ -2401,8 +2412,9 @@ class AglowApp(App):
         if self.goal_days is not None:
             s.append(f"T-{self.goal_days}d {goal}", style="bold")
             s.append("  │  ")
-        s.append(f"QWEN {dot} {self.qwen_state}  │  ")
-        if self.memory_line:
+        if self.local_ai:
+            s.append(f"QWEN {dot} {self.qwen_state}  │  ")
+        if self.memory_line and self.shows("memory", "repeat"):
             s.append(f"{self.memory_line} (=)  │  ")
         s.append(datetime.now().strftime("%a %d %b  %H:%M:%S"), style="bold")
         focus = getattr(self, "focus", [])
@@ -2416,7 +2428,7 @@ class AglowApp(App):
             s.append("\nfocus » ", style="bold")
             s.append(aglow.shorten(" · ".join(i for i in items if i), 110))
         else:
-            s.append("\n// no focus yet: /morning in the chat (9) · space = shortcuts · ? = help", style="dim")
+            s.append("\n// " + ("no focus yet: /morning in the chat (9) · " if "chat" in self.views else "") + "space = shortcuts · ? = help", style="dim")
         for w in self.query("#status"):             # gone already when the clock ticks while the app closes
             w.update(s)
 
@@ -2477,6 +2489,9 @@ class AglowApp(App):
             self.notify(f"{aglow.place.nice(f)} is not there yet: run  aglow setup  in a terminal", severity="warning")
 
     def action_view(self, name: str) -> None:
+        if name not in self.views:                 # the key of a screen that his type does not show
+            self.notify(self.hidden(name), severity="warning")
+            return
         dash = self.query_one(Dashboard)
         if dash.editing:
             dash.set_editing(False)

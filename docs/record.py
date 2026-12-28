@@ -3,6 +3,7 @@
 
     uv run --all-extras docs/record.py            all of it
     uv run --all-extras docs/record.py --no-ai    without the chat (no local model needed)
+    uv run --all-extras docs/record.py --types    only the picture of the ready-made types (types.png)
 
 It drives the real program with the made-up data of demo.py; the answers of the chat are really from the local model.
 Only the waiting is cut. Needs: Google Chrome or Chromium, ffmpeg and ImageMagick.
@@ -172,7 +173,30 @@ def film(ai):
                 print("local model:", qwen.stop())
 
 
+def dashboard_of(kind):
+    """The first screen of one type, in a program of its own (the settings are read only once)."""
+    with tempfile.TemporaryDirectory(prefix="aglow-type-") as tmp:
+        code = (f"import sys, asyncio; sys.path[:0] = [{str(ROOT)!r}, {str(ROOT / 'docs')!r}]\nimport record, demo\nfrom pathlib import Path\nrecord.stop_clock()\n"
+                f"demo.enter(demo.build(Path({tmp!r})), kind={kind!r})\nimport qwen, tui\nqwen.status = lambda: 'stopped'\n"
+                "async def go():\n    app = tui.AglowApp()\n    async with app.run_test(size=(134, 36)) as pilot:\n        await pilot.pause(1.5)\n"
+                f"        Path({tmp!r}, 'x.svg').write_text(app.export_screenshot(title={('aglow · ' + kind)!r}))\nasyncio.run(go())")
+        subprocess.run([sys.executable, "-c", code], check=True, timeout=60, capture_output=True)
+        return (Path(tmp) / "x.svg").read_text()
+
+
+def types():
+    """types.png: four types side by side."""
+    names = ("minimal", "student", "ib", "maker")
+    with tempfile.TemporaryDirectory(prefix="aglow-types-") as tmp, ThreadPoolExecutor(4) as pool:
+        files = [f"{tmp}/{n}.png" for n in names]
+        list(pool.map(lambda x: picture(dashboard_of(x[0]), x[1], width=1100), zip(names, files)))
+        subprocess.run(["magick", "montage", *files, "-tile", "2x2", "-geometry", "+10+10", "-background", "none", "-colors", "32", "-strip", f"PNG8:{MEDIA / 'types.png'}"], check=True)
+
+
 def main():
+    if "--types" in sys.argv:
+        MEDIA.mkdir(parents=True, exist_ok=True)
+        return types()
     if not (BROWSER and shutil.which("ffmpeg")):
         sys.exit("This needs Chrome or Chromium, and ffmpeg.")
     f = film("--no-ai" not in sys.argv)
@@ -195,6 +219,7 @@ def main():
         if shutil.which("magick"):
             for p in MEDIA.glob("*.png"):
                 subprocess.run(["magick", str(p), "-colors", "32", "-strip", f"PNG8:{p}"], check=True)
+    types()
     print(f"{sum(s for _, s in listing):.0f} s, {len(seen)} pictures")
     print(json.dumps({p.name: f"{p.stat().st_size / 1e6:.2f} MB" for p in sorted(MEDIA.iterdir())}, indent=1))
 

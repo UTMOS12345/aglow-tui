@@ -16,6 +16,10 @@ physics_plan = "~/aglow-notes/plans/Study plan.md"       # "Week N" cards, optio
 [plugins]                # aglow plugin list · aglow plugin on ib. How to write one: docs/plugins.md
 on = []                  # the settings of a plugin stand under [plugin.<name>], for example [plugin.ib]
 
+[screen]                 # aglow profile use student · minimal · ib · maker · full writes these two
+profile = ""
+views = []               # only these screens (schedule, countdown, maker, agents, inbox, shortcuts, chat, calendar, memory); empty = all
+
 [private]                # these folders are never read (06_Private in the vault is always private)
 folders = []
 

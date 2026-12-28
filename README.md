@@ -26,6 +26,22 @@ The demo uses a temporary folder with invented notes and plans. It does not read
 | Search | `/`, then `why can the arm not lift more` |
 | Build your own dashboard | `w`, then `shift` + arrows |
 
+## Pick your type
+
+Not everybody needs everything. The first setup asks which type fits you, and `aglow profile use …` changes it later. Your notes stay as they are.
+
+| Type | What you get | Try it with made-up data |
+|---|---|---|
+| **Minimal** | your day, deadlines and an inbox; no AI | `uv run demo.py minimal` |
+| **Student** | + cards, work log, chat | `uv run demo.py student` |
+| **IB student** | + marks, tasks and the score you need | `uv run demo.py ib` |
+| **Maker** | projects, work log, workers that code in the background | `uv run demo.py maker` |
+| **Full** | every screen | `uv run demo.py full` |
+
+![Four types: minimal, student, IB student, maker](docs/media/types.png)
+
+A type is one small file, so you can make your own and share it: [docs/types.md](docs/types.md).
+
 ## What it does
 
 | | |
@@ -47,6 +63,7 @@ system/bin/aglow
 You get a folder for your notes (`~/aglow-notes`), plan files that explain their own format, and a settings file. If you have a folder of notes already, Aglow can search it too and never changes it.
 
 - `system/bin/aglow help` lists all commands.
+- `system/bin/aglow profile` shows the types and changes yours.
 - `system/bin/aglow setup` runs the setup again. It never overwrites a file, it only adds what is missing. `setup --help` shows how to run it without questions.
 - `system/bin/aglow doctor` says what is missing.
 - Your settings are in `~/.config/aglow-tui/config.toml`. Only lines that differ from `system/config.toml` need to stand there, for example `[private]` folders that must never be read.

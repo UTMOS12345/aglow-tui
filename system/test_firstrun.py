@@ -231,27 +231,43 @@ class RefuseTest(Base):
 
 class InterviewTest(Base):
     def test_enter_everywhere(self):
-        code, said = self.run_it(answers=["", "", "", "", "", ""])          # folder, notes, goal, converter, ib, make it
+        code, said = self.run_it(answers=["", "", "", "", "", "", ""])          # folder, type, notes, goal, converter, ib, make it
         self.assertEqual((code, self.left), (0, []), said)
         self.assertTrue((self.home / "aglow-notes/vault/00_Inbox").is_dir())
         self.assertEqual(place.own_settings(), {})
 
     def test_everything_answered_with_mistakes(self):
         (self.home / "old/diary").mkdir(parents=True)
-        code, said = self.run_it(answers=["~", "~/notes", "~/oldd", "~/old", "dairy", "diary", "Fair", "someday", "2099-01-02", "n", "y", "y"])
+        code, said = self.run_it(answers=["~", "~/notes", "9", "Studnet", "", "~/oldd", "~/old", "dairy", "diary", "Fair", "someday", "2099-01-02", "n", "y", "y"])
         self.assertEqual((code, self.left), (0, []), said)
         self.assertEqual(place.own_settings(), {"notes": {"folder": "~/notes"}, "home": {"goal": "Fair"}, "plugins": {"on": ["ib", "old"]}})
         self.assertEqual(plugins.Registry(["old"]).private(), [self.home / "old/diary"])
 
+    def test_a_type(self):
+        code, said = self.run_it(answers=["", "3", "", "", "", ""])      # folder, IB student, notes, goal, converter (ib comes with the type), make it
+        self.assertEqual((code, self.left), (0, []), said)
+        own = place.own_settings()
+        self.assertEqual((own["screen"]["profile"], own["plugins"]["on"], "chat" in own["screen"]["views"]), ("ib", ["ib"], True))
+        conf = __import__("json").loads(firstrun.aglow.tui_file().read_text())
+        self.assertIn({"start": "16:00", "end": "18:00", "label": "IB tasks", "source": "ib"}, conf["schedule"])
+        self.assertIn("dashboard and day of the type IB student", said)
+        code, said = self.run_it(answers=["", "", "", ""])               # again: the type is not asked a second time
+        self.assertNotIn("Which type", said)
+
+    def test_a_type_without_questions(self):
+        self.assertEqual(self.run_it("--yes", "--profile", "minimal")[0], 0)
+        self.assertEqual(place.own_settings()["screen"]["views"], ["schedule", "countdown", "inbox", "calendar"])
+        self.assertIn("number from 1 to", self.run_it("--yes", "--profile", "moon")[1])
+
     def test_no_and_stopping_change_nothing(self):
-        for answers in (["", "", "", "", "", "n"], ["", ""], [""] * 5):
+        for answers in (["", "", "", "", "", "", "n"], ["", ""], [""] * 6, ["", "4", "", "", "", "", "n"]):
             with self.subTest(answers):
                 code, said = self.run_it(answers=answers)
                 self.assertEqual((code, self.files()), (1, {}))
                 self.assertIn("nothing was changed", said)
 
     def test_options_are_not_asked_again(self):
-        self.assertEqual(self.run_it("--goal", "Fair", "--date", "2099-01-02", "--folder", "~/n", "--plugin", "ib", answers=["", "y"])[0], 0)
+        self.assertEqual(self.run_it("--goal", "Fair", "--date", "2099-01-02", "--folder", "~/n", "--plugin", "ib", answers=["", "", "y"])[0], 0)
         self.assertEqual(self.left, [])
 
     def test_first_start(self):

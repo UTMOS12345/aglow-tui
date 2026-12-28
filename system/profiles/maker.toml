@@ -1,0 +1,15 @@
+number = 4
+title = "Maker"
+about = "projects with their next step, a work log, and workers that code in the background"
+views = ["schedule", "countdown", "maker", "agents", "inbox", "shortcuts", "chat", "calendar"]
+dashboard = [["schedule", "work"], ["maker", "countdown"]]
+schedule = [
+    "08:00-08:30 Wake · breakfast",
+    "09:00-12:00 Main | main",
+    "12:00-13:00 Lunch",
+    "13:00-15:00 Skills | skills",
+    "15:00-17:00 Workshop",
+    "17:00-18:00 Walk",
+    "21:30-22:00 Log + reflection",
+    "22:30-07:30 Sleep",
+]

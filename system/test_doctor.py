@@ -141,11 +141,14 @@ class DoctorTest(unittest.TestCase):
         (self.root / "tui.json").write_text("{not json")
         self.assertEqual([c.level for c in doctor.check_tui_config()], ["fail"])
 
-    def test_tui_missing_keys_fail(self):
-        (self.root / "tui.json").write_text(json.dumps({"plates": []}))
-        checks = doctor.check_tui_config()
-        self.assertEqual([c.level for c in checks], ["fail"])
-        self.assertIn("schedule", checks[0].detail)
+    def test_tui_missing_keys_are_added_at_the_first_start(self):
+        (self.root / "tui.json").write_text('{"schedule": []}')          # as `aglow setup --profile student` leaves it
+        check = doctor.check_tui_config()[0]
+        self.assertEqual((check.level, "shortcuts: added when you open" in check.detail), ("ok", True))
+
+    def test_tui_without_settings_fail(self):
+        (self.root / "tui.json").write_text("[1, 2]")
+        self.assertEqual([c.level for c in doctor.check_tui_config()], ["fail"])
 
     # ---------- night shift ----------
 

@@ -23,8 +23,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aglow    # noqa: E402
 import place    # noqa: E402
 import plugins  # noqa: E402
+import profiles  # noqa: E402
 
-Step = namedtuple("Step", "kind path what")       # kind: folder, file, vault, settings
+Step = namedtuple("Step", "kind path what")       # kind: folder, file, vault, layout, settings
 
 
 class Stop(Exception):
@@ -34,6 +35,7 @@ class Stop(Exception):
 @dataclass
 class Answers:
     folder: Path = None                # where the notes live; None = as it is
+    profile: str = None                # a ready-made type (profiles.py); None = as it is
     goal: str = None
     day: date = None
     notes: Path = None                 # a folder of notes that is there already, to read
@@ -272,12 +274,24 @@ def make_plan(a, today=None):
     if a.goal and not a.day and not any(a.goal in d.milestone for d in aglow.read_deadlines({"paths": paths}, today)[0]):
         by_hand.append(f"write the date of \"{a.goal}\" into {nice(paths['timeline'])}, so it is counted down")
 
-    lines, on = {}, list(s.get("plugins", {}).get("on", []))
+    lines, on, wanted = {}, list(s.get("plugins", {}).get("on", [])), list(a.plugins)
+    if a.profile:
+        f = aglow.tui_file()
+        try:
+            p = profiles.find(a.profile)
+            text, _, _ = profiles.new_tui(p, aglow.read(f))
+        except profiles.Broken as e:
+            raise Stop(str(e)) from None
+        except (ValueError, AttributeError, TypeError):
+            raise Stop(f"{nice(f)} can't be read: aglow doctor") from None
+        usable(f.parent)
+        steps.append(Step("layout", f, (text + "\n", p.title)))
+        lines, wanted = profiles.lines(p), [*p.plugins, *wanted]
     if data != place.DATA:
         lines["notes", "folder"] = plugins.text(nice(data))
     if a.goal is not None and a.goal != s["home"].get("goal", ""):
         lines["home", "goal"] = plugins.text(a.goal)
-    new = [n for n in dict.fromkeys(a.plugins) if n not in on]
+    new = [n for n in dict.fromkeys(wanted) if n not in on]
     reg = plugins.current()
     for n in new:
         if n not in reg.installed:
@@ -320,6 +334,8 @@ def show(steps):
         if x.kind == "vault":
             out.append(f"  plugin {x.what[0]}\n      Aglow may search and read {nice(x.path)}, and never write there"
                        + (f"; nobody reads {', '.join(x.what[1])}" if x.what[1] else ""))
+        if x.kind == "layout":
+            out.append(f"  {nice(x.path)}\n      dashboard and day of the type {x.what[1]}")
         if x.kind == "settings":
             out.append(f"  {nice(x.path)}\n      your settings" + (": " + " · ".join(x.what[1]) if x.what[1] else ""))
     return "\n".join(out)
@@ -366,12 +382,26 @@ def yes(question, default):
     return said in ("y", "yes") if said else default
 
 
+def type_of(text):
+    """A type by its number in the list, its name or its title."""
+    good = profiles.installed()[0]
+    if text.isdigit() and 1 <= int(text) <= len(good):
+        return list(good)[int(text) - 1]
+    found = next((n for n, p in good.items() if text.lower() in (n, p.title.lower())), None)
+    if not found:
+        raise Stop(f"please type a number from 1 to {len(good)}, or a name: {', '.join(good)}")
+    return found
+
+
 def interview(a, given):
     """Fill in what was not given as an option."""
     print("Aglow setup. Enter takes the answer in [ ]. Nothing is made before you say yes at the end.")
     if "folder" not in given and not set_up() and not os.environ.get("AGLOW_HOME"):
         a.folder = ask(f"Where should your notes live? [{nice(place.DATA)}]", notes_folder, str(place.DATA))
     data = a.folder or place.DATA
+    if "profile" not in given and not aglow.tui_file().exists():
+        print("\nWhich type fits you? You can change it later: aglow profile")
+        a.profile = ask("\n".join([*profiles.table(numbers=True), f"[{profiles.STANDARD}]"]), type_of)
     if "notes" not in given:
         a.notes = ask("Do you have a folder of notes already? Aglow can search and read it, and never changes it. [no]",
                       lambda t: None if t.lower() in ("n", "no") else str(existing_notes(t, [], data)[0]))
@@ -384,9 +414,9 @@ def interview(a, given):
         if a.goal:
             a.day = ask("When is it? Like 2027-03-14 or Mar 14. [I don't know yet]", day_of)
     if "plugins" not in given:
-        reg = plugins.current()
+        reg, there = plugins.current(), profiles.find(a.profile).plugins if a.profile else []
         for n, p in reg.installed.items():
-            if n not in reg.on and place.CODE in p.folder.parents and yes(f"Switch on {p.title}? {p.about}", False):
+            if n not in [*reg.on, *there] and place.CODE in p.folder.parents and yes(f"Switch on {p.title}? {p.about}", False):
                 a.plugins.append(n)
     return a
 
@@ -403,6 +433,7 @@ def main(argv=None, opens=False):
     ap.add_argument("--yes", action="store_true", help="no questions")
     ap.add_argument("--show", action="store_true", help="only show what would be made")
     ap.add_argument("--folder", help="where your notes live (standard: ~/aglow-notes)")
+    ap.add_argument("--profile", metavar="TYPE", help="a ready-made type: " + ", ".join(profiles.installed()[0]))
     ap.add_argument("--goal", help="what you work towards")
     ap.add_argument("--date", help="the day of the goal, like 2027-03-14")
     ap.add_argument("--notes", metavar="FOLDER", help="a folder of notes you have already; Aglow only reads it")
@@ -415,12 +446,12 @@ def main(argv=None, opens=False):
         if o.private and not o.notes:
             raise Stop("--private needs --notes")
         a = Answers(folder=notes_folder(o.folder) if o.folder else None, goal=goal_of(o.goal) if o.goal is not None else None,
-                    day=day_of(o.date) if o.date else None, notes=o.notes, private=o.private, plugins=o.plugin)
+                    day=day_of(o.date) if o.date else None, notes=o.notes, private=o.private, plugins=o.plugin, profile=type_of(o.profile) if o.profile else None)
         talk = not (o.yes or o.show)
         if talk and not sys.stdin.isatty():
             raise Stop("there is nobody to ask here: use --yes, or --show to see what would be made")
         if talk:
-            given = {k for k, v in (("folder", o.folder), ("goal", o.goal), ("notes", o.notes), ("plugins", o.plugin)) if v}
+            given = {k for k, v in (("folder", o.folder), ("profile", o.profile), ("goal", o.goal), ("notes", o.notes), ("plugins", o.plugin)) if v}
             interview(a, given)
         steps, by_hand = make_plan(a)
         if not steps:

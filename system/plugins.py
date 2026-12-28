@@ -41,7 +41,7 @@ RESERVED = {"dash", "schedule", "countdown", "maker", "agents", "inbox", "shortc
             "refresh", "broken", "reindex", "reminder", "stop",
             "recall", "read", "links", "list", "grep", "look", "plan", "search", "shortcut", "open", "system", "worker", "aglow", "capture",
             "card", "remember", "forget", "undo", "note",                     # tools of the chat
-            "setup", "doctor", "plugin", "ask", "do", "index", "help",        # commands
+            "setup", "doctor", "plugin", "profile", "ask", "do", "index", "help",        # commands
             "summarize"}                                                      # tasks of the night
 PART = re.compile(r"[a-z][a-z0-9_]{0,19}")
 LEVELS = ("look", "do", "ask", "hard")   # as in control.py: what may run without a question

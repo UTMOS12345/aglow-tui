@@ -1,0 +1,16 @@
+number = 2
+title = "Student"
+about = "school day, homework, exams: cards that come back, a work log and the chat"
+views = ["schedule", "countdown", "inbox", "chat", "calendar", "memory"]
+dashboard = [["schedule", "inbox"], ["countdown", "repeat"]]
+schedule = [
+    "07:00-07:45 Wake · breakfast",
+    "08:30-15:00 School",
+    "15:00-16:00 Break",
+    "16:00-17:30 Homework | main",
+    "17:30-18:30 Walk",
+    "19:00-20:00 Study | physics",
+    "20:00-20:15 Cards",
+    "21:30-22:00 Log + reflection",
+    "22:30-07:00 Sleep",
+]

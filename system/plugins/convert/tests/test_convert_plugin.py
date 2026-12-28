@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import io
+import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
@@ -26,7 +27,9 @@ DAY = date(2026, 12, 26)
 
 def switch(case, *on):
     reg = plugins.Registry(on, [HERE.parent])
-    for target, name, new in ((plugins, "_current", reg), (convert, "drop_entries", lambda: []), (convert, "jobs", lambda: []), (convert, "queue", lambda: [])):
+    tmp = tempfile.TemporaryDirectory()
+    case.addCleanup(tmp.cleanup)
+    for target, name, new in ((plugins, "_current", reg), (convert.cc, "STATE", Path(tmp.name)), (convert, "drop_entries", lambda: []), (convert, "jobs", lambda: []), (convert, "queue", lambda: [])):
         p = mock.patch.object(target, name, new)
         p.start()
         case.addCleanup(p.stop)

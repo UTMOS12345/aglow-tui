@@ -1,0 +1,16 @@
+number = 5
+title = "Full"
+about = "every screen of Aglow; switch on the plugins you want"
+views = []                                              # empty = all of them
+dashboard = [["schedule", "maker"], ["countdown", "inbox"]]
+schedule = [
+    "07:30-08:00 Wake · breakfast · /morning",
+    "08:00-11:00 Main | main",
+    "11:00-12:00 Break · lunch",
+    "12:00-14:00 Skills | skills",
+    "14:00-15:30 School",
+    "15:30-19:00 Free",
+    "19:30-20:15 Study | physics",
+    "21:45-22:15 Log + reflection",
+    "22:30-06:45 Sleep",
+]

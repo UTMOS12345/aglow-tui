@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Try Aglow with made-up data:  uv run demo.py
+Or one of its types:             uv run demo.py student      (minimal, student, ib, maker, full)
 
 Builds a temporary home folder with invented notes and plans, and starts the dashboard inside it.
 Your own files are not read or changed. The folder is deleted when you quit.
@@ -145,8 +146,8 @@ def own_model():
     return r.stdout.strip()
 
 
-def enter(home, model=""):
-    """Make the demo the home folder of this program."""
+def enter(home, model="", kind=""):
+    """Make the demo the home folder of this program. kind: a ready-made type, like "student"."""
     if model and Path(model).exists():
         with open(home / ".config/aglow-tui/config.toml", "a", encoding="utf-8") as f:
             f.write(f"\n[qwen]\nmodel = {json.dumps(model)}\n")
@@ -155,16 +156,22 @@ def enter(home, model=""):
         os.environ.pop(name, None)              # nothing may point to your real files
     os.environ["AGLOW_TUI_CONFIG"] = str(home / "tui.json")
     os.chdir(home)
+    if kind:                                    # a program of its own: this one has not read the settings yet
+        conf = home / ".config/aglow-tui/config.toml"
+        conf.write_text(conf.read_text(encoding="utf-8").replace('"ib", "convert", ', ""), encoding="utf-8")
+        r = subprocess.run([sys.executable, "-I", str(SYSTEM / "profiles.py"), "use", kind], capture_output=True, text=True)
+        if r.returncode:
+            sys.exit(r.stderr.strip())
     sys.path.insert(0, str(SYSTEM))
     fill()
 
 
-def main():
+def main(kind=""):
     with tempfile.TemporaryDirectory(prefix="aglow-demo-") as tmp:
-        enter(build(Path(tmp)), own_model())
+        enter(build(Path(tmp)), own_model(), kind)
         sys.argv = [str(SYSTEM / "tui.py")]
         runpy.run_path(sys.argv[0], run_name="__main__")
 
 
 if __name__ == "__main__":
-    main()
+    main(*sys.argv[1:2])

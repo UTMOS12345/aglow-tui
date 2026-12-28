@@ -1,0 +1,14 @@
+number = 1
+title = "Minimal"
+about = "your day, deadlines and an inbox. No AI, nothing to install"
+views = ["schedule", "countdown", "inbox", "calendar"]
+dashboard = [["schedule"], ["countdown", "inbox"]]      # columns, and the panels in each from top to bottom
+schedule = [
+    "08:00-08:30 Wake · breakfast",
+    "09:00-12:00 Main | main",
+    "12:00-13:00 Lunch",
+    "13:00-17:00 Afternoon",
+    "17:00-18:00 Walk",
+    "18:00-22:00 Free",
+    "22:30-07:30 Sleep",
+]
