@@ -4,6 +4,10 @@ Task T1 from docs/night-plan.md. Every test works inside a TemporaryDirectory;
 the real qwen.PRIVATE list is patched so no real user folder is ever touched.
 """
 
+import json
+import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -156,6 +160,55 @@ class TestSandboxCmd(SandboxTestBase):
         for i, a in enumerate(args):
             if a == "--bind":
                 self.assertNotEqual(args[i + 1], home)
+
+
+    @unittest.skipIf(os.environ.get("AGLOW_SANDBOX") or not shutil.which("bwrap"), "needs its own sandbox")
+    def test_a_failure_before_a_pipe_is_a_failure(self):
+        """Workers write `python3 -m unittest | tail`: the exit code must be the one of the tests, not of tail."""
+        job = {**self.job, "allow_run": True}
+        self.assertTrue(worker.tool_call("run", {"command": "false | tail -5"}, job).startswith("exit code 1"))
+        self.assertTrue(worker.tool_call("run", {"command": "echo hi | tail -5"}, job).startswith("exit code 0"))
+
+
+# ---------- agent_loop(): changes must be verified before finish ----------
+
+class TestVerifiedBeforeFinish(SandboxTestBase):
+
+    def test_finish_is_held_while_the_piped_tests_fail(self):
+        def step(name, **args):
+            return {"content": "", "cut": False, "tool_calls": [
+                {"id": "1", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]}
+        left = [step("write_file", path="a.py", content="x"), step("run", command="python3 -m unittest | tail"),
+                step("finish", report="too early"), step("run", command="python3 -m unittest | tail"),
+                step("finish", report="now it works")]
+        codes = [1, 0]
+
+        def shell(cmd, **kw):       # the shell answers as with pipefail: first the tests fail, then they pass
+            self.assertIn("pipefail", cmd)
+            return subprocess.CompletedProcess(cmd, codes.pop(0), "out", "")
+        (self.root / "job.json").write_text("{}")
+        stats = {"qwen_tokens": 0, "qwen_made": 0, "read_chars": 0, "changed": [], "last_run": None}
+        with mock.patch.object(worker, "llm", lambda *a: left.pop(0)), mock.patch.object(worker.subprocess, "run", shell):
+            report = worker.agent_loop({**self.job, "allow_run": True, "task": "t", "max_steps": 5}, self.root, stats)
+        self.assertEqual(report, "now it works")
+
+
+# ---------- agent_loop(): asked to stop ----------
+
+class TestStop(SandboxTestBase):
+
+    def stopped(self, *who):
+        (self.root / "job.json").write_text("{}")
+        with mock.patch.object(worker, "JOBS", self.root.parent):
+            worker.request_stop(self.root.name, *who)
+        report = worker.agent_loop({**self.job, "task": "t", "max_steps": 3}, self.root, {})
+        return report, json.loads((self.root / "job.json").read_text())["unfinished"]
+
+    def test_the_report_says_who_stopped_it_and_that_it_is_unfinished(self):
+        self.assertEqual(self.stopped()[1], "stopped by the user")
+        report, why = self.stopped("the night shift (time was up)")
+        self.assertIn("Stopped by the night shift (time was up) before finishing", report)
+        self.assertIn("time was up", why)
 
 
 # ---------- agent_loop(): a reply that hits the token limit ----------

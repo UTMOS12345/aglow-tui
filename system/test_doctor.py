@@ -25,7 +25,7 @@ class DoctorTest(unittest.TestCase):
             "timeline": root / "timeline.md",
             "holiday_roadmap": root / "roadmap.md",
             "maker_dashboard": root / "dashboard.md",
-            "asic_plan": root / "plan.md",
+            "main_plan": root / "plan.md",
             "ib_plan": root / "plan.json",
         }}
         for name, path in self.cfg["paths"].items():
@@ -46,7 +46,7 @@ class DoctorTest(unittest.TestCase):
         self.patch("doctor.shutil.which", mock.Mock(return_value="/usr/bin/prog"))
         self.patch("doctor.qwen.MODEL", self.model)
         self.patch("doctor.qwen.healthy", mock.Mock(return_value=True))
-        self.patch("doctor.ROOT", self.root)
+        self.patch("doctor.aglow.tui_file", lambda: self.root / "tui.json")
         self.patch("doctor.night.status", mock.Mock(return_value="idle · 0 queued"))
         self.patch("doctor.night.read_state", mock.Mock(return_value={}))
         self.patch("doctor.night.running_pid", mock.Mock(return_value=None))
@@ -178,7 +178,22 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(names[len(self.cfg["paths"]):],
                          ["vault folders", "qwen model", "program llama-server", "program bwrap",
                           "program fuzzel", "program notify-send", "program kitty", "program git",
-                          "qwen server", "tui config", "night shift"])
+                          "qwen server", "tui config", "night shift", "memory", "work log"])
+
+    def test_work_log(self):
+        self.assertEqual([c.level for c in doctor.check_work(self.cfg)], ["ok"])
+        doctor.work.log_path(self.cfg).parent.mkdir(parents=True, exist_ok=True)
+        doctor.work.log_path(self.cfg).write_text("broken\n")
+        self.assertEqual([c.level for c in doctor.check_work(self.cfg)], ["warn"])
+
+    def test_memory(self):
+        self.patch("doctor.memory.UNITS", self.root)
+        self.patch("doctor.memory.qwen.STATE", self.root)
+        self.assertEqual([c.level for c in doctor.check_memory(self.cfg)], ["ok"])
+        doctor.memory.add(self.cfg, "Physics", "Which question is this one", "an answer")
+        doctor.memory.log_path(self.cfg).write_text("broken\n")
+        self.assertEqual([(c.level, c.name) for c in doctor.check_memory(self.cfg)],
+                         [("ok", "memory"), ("warn", "memory log"), ("warn", "memory reminder")])
 
     def test_crashing_check_becomes_fail(self):
         with mock.patch.object(doctor, "check_vault_folders",

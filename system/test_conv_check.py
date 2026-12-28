@@ -63,6 +63,15 @@ def setUpModule():
         raise unittest.SkipTest("runs outside the worker sandbox")
 
 
+class PlainText(unittest.TestCase):
+    def test_no_sign_disappears(self):
+        """A card or a draft in the terminal must not say something else than the note."""
+        for tex, want in ((r"\mu \leq 3", "μ ≤ 3"), (r"a \neq \frac{1}{2}", "a ≠ (1)/(2)"), (r"P(A \mid B) \approx 0.5", "P(A | B) ≈ 0.5"),
+                          (r"O(n \log n)", "O(n log n)"), (r"30^\circ \pm 1^{\circ}", "30° ± 1°"), (r"1 + \cdots + n \to \infty", "1 + … + n → ∞"),
+                          (r"2 \times 3 \cdot x", "2 × 3 · x"), (r"d\sin\theta = m\lambda", "dsinθ = mλ"), (r"\mystery x", "x")):
+            self.assertEqual(cc_.plain(tex), want)
+
+
 class ScanTest(unittest.TestCase):
     def kinds(self, md):
         return [ln.kind for ln in cc_.scan(md)[0]]
@@ -1093,6 +1102,27 @@ class CheckNoteTest(unittest.TestCase):
         return {"text": '[{"id": 1, "status": "disputed", "reason": "It says no.", "url": "https://a.org/b"}]',
                 "error": None, "cost": 0}
 
+    def test_open_facts_go_to_the_local_model_and_claude_is_optional(self):
+        import conv_facts
+        md, asked = "Light is fast. Sound is slow.\n\nGlass is wet.\n", []
+
+        def local(claims, md, chat, log=None):
+            for c in claims:
+                c.update(kind="general", asked=True)
+            return {claims[0]["id"]: {"status": "ok", "method": "derived", "source": "Worked out again", "note": "twice"}}
+
+        def claude(prompt, **k):
+            asked.append(prompt)
+            return self.ask(prompt)
+        for who, want in (("qwen", ["derived", "none", "none"]), ("qwen+claude", ["derived", "none", "web"])):
+            with mock.patch.object(conv_facts, "settle_open", local), mock.patch.dict(cc.OPTIONS, {"fact_checker": who}):
+                r = cc_.check_note(md, self.tmp.name, chat=self.chat, ask=claude, search=lambda q, k=4: [PAGE])
+            self.assertEqual(sorted(c["method"] for c in r["claims"]), want)
+            self.assertIn("✅ Worked out again: twice.", r["md"])
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(asked[0].count('"claim":'), 2)             # one is settled already
+
+    @mock.patch.dict(cc.OPTIONS, {"fact_checker": "claude"})
     def test_whole_run(self):
         md = "Light is fast. Sound is slow.\n\nGlass is wet. His own.[^c4]\n\n[^c4]: mine\n"
         r = cc_.check_note(md, self.tmp.name, chat=self.chat, ask=self.ask, search=lambda q, k=4: [PAGE])
@@ -1134,7 +1164,7 @@ class CheckNoteTest(unittest.TestCase):
 
     def test_private_workdir(self):
         with self.assertRaises(cc.Refused):
-            cc_.check_note("x", Path.home() / "Aglow/vault/06_Private/x", chat=self.chat, web=False)
+            cc_.check_note("x", cc_.qwen.PRIVATE[0] / "x", chat=self.chat, web=False)
 
 
 class BooksTest(unittest.TestCase):
@@ -1221,7 +1251,7 @@ class BooksTest(unittest.TestCase):
 
     def test_private_folder(self):
         with self.assertRaises(cc.Refused):
-            cc_.build_books(Path.home() / "Aglow/vault/06_Private", log=self.quiet)
+            cc_.build_books(cc_.qwen.PRIVATE[0], log=self.quiet)
 
 
 if __name__ == "__main__":

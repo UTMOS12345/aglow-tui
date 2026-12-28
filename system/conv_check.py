@@ -70,7 +70,7 @@ KNOWN = [("kleppner", "Kleppner & Kolenkow"), ("purcell", "Purcell"), ("krotov",
          ("irodov", "Irodov"), ("savchenko_en", "Savchenko"),
          ("classical mechanics", "Morin"), ("morin", "Morin")]
 EXERCISE_BOOKS = ("Irodov", "Savchenko", "Krotov")    # mostly questions, so they rank lower in a search
-SKIP_BOOKS = ("savchenko.pdf", "savchenko_uzb.pdf")   # Russian and Uzbek copies of the English one
+SKIP_BOOKS = ("savchenko.pdf", "savchenko_uzb.pdf")   # copies in other languages
 CGS = re.compile(r"\b(statvolts?|statcoulombs?|esu|statamps?)\b", re.I)
 
 INDEX_VERSION = 2         # raise it when pages are cut or numbered differently: --books then reads all again
@@ -358,6 +358,15 @@ GREEK |= {"varepsilon": "ε", "varphi": "φ", "vartheta": "θ", "Delta": "Δ", "
           "Sigma": "Σ", "Lambda": "Λ", "Gamma": "Γ", "Theta": "Θ", "Psi": "Ψ"}
 
 
+SIGNS = {"times": "×", "cdot": "·", "cdots": "…", "ldots": "…", "dots": "…", "leq": "≤", "le": "≤", "leqslant": "≤", "geq": "≥", "ge": "≥",
+         "geqslant": "≥", "neq": "≠", "ne": "≠", "approx": "≈", "sim": "~", "simeq": "≃", "equiv": "≡", "propto": "∝", "ll": "≪", "gg": "≫",
+         "pm": "±", "mp": "∓", "to": "→", "rightarrow": "→", "Rightarrow": "⇒", "implies": "⇒", "Leftrightarrow": "⇔", "iff": "⇔",
+         "infty": "∞", "in": "∈", "notin": "∉", "cap": "∩", "cup": "∪", "subset": "⊂", "subseteq": "⊆", "emptyset": "∅", "varnothing": "∅",
+         "mid": "|", "perp": "⊥", "parallel": "∥", "angle": "∠", "circ": "°", "degree": "°", "partial": "∂", "nabla": "∇", "int": "∫",
+         "sum": "Σ", "prod": "Π", "div": "÷", "forall": "∀", "exists": "∃", "neg": "¬", "land": "∧", "lor": "∨", "oplus": "⊕", "hbar": "ℏ",
+         **{x: x for x in ("log", "lim", "max", "min", "gcd", "mod", "det", "sec", "csc")}}
+
+
 def plain(tex):
     """LaTeX -> plain text for a search or a short report line (not exact maths)."""
     s, old = tex, None
@@ -367,8 +376,8 @@ def plain(tex):
         s = re.sub(r"\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", s)
         s = re.sub(r"\\sqrt\{([^{}]*)\}", r"√(\1)", s)
         s = re.sub(r"([_^])\{([^{}]*)\}", r"\1\2", s)
-    s = re.sub(r"\\[,;:! ]", " ", s).replace("\\times", "×").replace("\\cdot", "·")
-    s = re.sub(r"\\([A-Za-z]+)", lambda m: GREEK.get(m.group(1), m.group(1) if m.group(1) in FUNCS else " "), s)
+    s = re.sub(r"\\[,;:! ]", " ", s).replace("^\\circ", "°")
+    s = re.sub(r"\\([A-Za-z]+)", lambda m: GREEK.get(m[1]) or SIGNS.get(m[1]) or (m[1] if m[1] in FUNCS else " "), s)
     return " ".join(re.sub(r"[\\{}$]", "", s).split())
 
 
@@ -2185,7 +2194,7 @@ def shows_formula(side, text, left=None):
     """Can this stretch of a book be the formula? It needs an equals sign, every letter and every number of it, also
     the letter on the left side, and no fraction upside down.
     (Roots and fraction bars get lost in PDF text, so this is a minimum, not a proof.)"""
-    if not re.search(r"[=∝]|\bequal", text):
+    if not re.search(r"[=∝≈]|\bequal", text):
         return False
     have = signs_in(text).lower()
     names = side["names"] | (left["names"] if left and left["kind"] == "symbol" else set())
@@ -2608,8 +2617,14 @@ def check_note(md, workdir, chat=qwen.chat, ask=cc.ask_claude, web=True, search=
     still_open = [c for c in claims if c["status"] == "unverified"]
     if web and still_open:
         still_open.sort(key=lambda c: (not c.get("suspicious"), c["type"] == "fact", c["importance"]))
-        found, more = web_check(still_open, ask)
-        warnings += more
+        found = {}
+        if cc.OPTIONS["fact_checker"] != "claude":
+            import conv_facts
+            found = conv_facts.settle_open(still_open, md, chat, log=say)
+        if cc.OPTIONS["fact_checker"] != "qwen":
+            more, notes = web_check([c for c in still_open if c["id"] not in found and c.get("kind", "general") in ("general", "")], ask)
+            found.update(more)
+            warnings += notes
         for c in still_open:
             w = found.get(c["id"])
             if not w:
@@ -2617,8 +2632,8 @@ def check_note(md, workdir, chat=qwen.chat, ask=cc.ask_claude, web=True, search=
             if w["status"] == "disputed" and c.get("maths") == "ok" or w["status"] == "ok" and c.get("maths") == "wrong":
                 c["note"] = f"the web ({w['source']}) and the maths check disagree"
                 continue
-            settle(c, w["status"], "web", w["source"], w["note"])
-            say(f"{c['id']} {c['status']:10} web          {w['source']}")
+            settle(c, w["status"], w.get("method", "web"), w["source"], w["note"])
+            say(f"{c['id']} {c['status']:10} {c['method']:12} {w['source']}")
     marked, skipped = mark(md, claims)
     if skipped:
         warnings.append("no good place for the mark of " + ", ".join(skipped) + " (see the report)")
@@ -2629,7 +2644,8 @@ def check_note(md, workdir, chat=qwen.chat, ask=cc.ask_claude, web=True, search=
         cc.write_json(workdir / "check.json", {"summary": summary, "seconds": round(time.time() - t0), "claims": claims})
     except (OSError, TypeError) as e:
         warnings.append(f"check.json not written: {e}")
-    return {"md": marked, "claims": [{**{k: c.get(k, "") for k in keys}, "asked": bool(c.get("asked"))} for c in claims],
+    return {"md": marked, "claims": [{**{k: c.get(k, "") for k in keys}, "asked": bool(c.get("asked")), **{k: c[k] for k in ("kind", "topic") if c.get(k)}}
+                                     for c in claims],
             "summary": summary, "warnings": warnings}
 
 
@@ -2733,7 +2749,7 @@ def footnote(c):
     if c["method"] == "web":
         host = re.sub(r"^https?://(www\.)?", "", c["source"]).split("/")[0]
         return f"✅ [{host}](<{c['source']}>)."
-    if c["method"] == "steps":
+    if c["method"] in ("steps", "derived"):
         return f"✅ {c['source']}: {c['note']}."
     if c["method"] == "maths":
         return f"✅ {one_line(c['source'])}: {one_line(re.sub(r'^\w+: ', '', c['note']))}."

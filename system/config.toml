@@ -1,14 +1,17 @@
-# Aglow — paths to the hubs. Aglow reads these; it never edits them.
+# Aglow: the standard settings. Don't edit this file; put the lines you want to change into
+# ~/.config/aglow-tui/config.toml (same [sections]). ~/aglow-notes stands for your notes folder.
+
+# Your vault and your plan files. Aglow only reads the plans.
 [paths]
-vault = "~/Aglow/vault"
-timeline = "~/Aglow/plans/Timeline.md"             # section "Master Deadline List"
-holiday_roadmap = "~/Aglow/plans/Skills plan.md"   # section "Skills block, day by day"
-maker_dashboard = "~/Aglow/plans/Projects.md"      # table with a "Project" column
-asic_plan = "~/Aglow/plans/Main plan.md"           # section "Day-by-day schedule"
-physics_plan = "~/Aglow/plans/Study plan.md"       # "Week N" cards, optional
-ib_plan = "~/Aglow/plans/school/plan.json"         # grades and tasks, optional
-ib_tasks = "~/Aglow/plans/school/tasks.json"
-ib_sync = "~/Aglow/plans/school/sync.sh"           # your own sync script, optional
+vault = "~/aglow-notes/vault"
+timeline = "~/aglow-notes/plans/Timeline.md"             # section "Master Deadline List"
+holiday_roadmap = "~/aglow-notes/plans/Skills plan.md"   # section "Skills block, day by day"
+maker_dashboard = "~/aglow-notes/plans/Projects.md"      # table with a "Project" column
+main_plan = "~/aglow-notes/plans/Main plan.md"           # section "Day-by-day schedule"
+physics_plan = "~/aglow-notes/plans/Study plan.md"       # "Week N" cards, optional
+ib_plan = "~/aglow-notes/plans/school/plan.json"         # grades and tasks, optional
+ib_tasks = "~/aglow-notes/plans/school/tasks.json"
+ib_sync = "~/aglow-notes/plans/school/sync.sh"           # your own sync script, optional
 
 [private]                # these folders are never read (06_Private in the vault is always private)
 folders = []
@@ -18,21 +21,50 @@ goal = "Science fair"    # the deadline counted down in the top bar
 countdown_items = 10     # how many upcoming deadlines to show
 brief_horizon_days = 14  # deadlines shown in the daily brief
 
+[agent]                  # the chat, view 9 (system/assistant.py, control.py)
+about = ""               # a few lines about you: what you do, your goal, how you like answers
+rules = []               # your own rules for the agent, one text each
+hubs = ["~/aglow-notes/plans"]   # folders the agent reads but never changes
+trust = "normal"         # "ask" = every change asks y/n; "normal" = small changes run at once and /undo takes them back, big ones ask; "full" = only what can't be taken back asks
+
 [night]
 until = "07:00"          # default stop time for `qwen night start`
-auto_practice = true     # each night, queue practice questions for tomorrow's ASIC block
+auto_practice = true     # each night, queue practice questions for tomorrow's main block
 self_check = true        # ask tasks: Qwen reviews and corrects its own draft before saving
+work_minutes = 60        # longest time for one coding task (also ends at `until`); then the next task starts
+
+[memory]                 # cards and redo problems (system/memory.py)
+new_per_day = 1          # new cards a day; more of them cost much more time after some months
+minutes = 10             # cards per day; what does not fit comes first tomorrow, and no new cards until then
+problems_per_day = 1     # redo problems a day (about 15 min)
+retention = 0.9          # how much you want to remember when a card comes back; 0.95 costs about 60 % more time
+leech = 5                # a card forgotten so often waits until you have rewritten it
+# subjects take turns with new cards and with the next answer to write; on a tie the first one here wins
+order = []
+remind = "20:30"         # one notification if today's review is not done (`aglow review timer on`, again after a change)
+
+[work]                   # work log and new plans (system/work.py)
+fixed = ["prayer", "breakfast", "lunch", "dinner", "sleep", "wake", "gym", "workout", "reflection", "review"]  # a new plan never moves blocks with these words
+rest = ["walk", "break", "rest"]
+flex = ["flex", "free"]  # blocks that begin with these words
+cut_first = ["flex", "rest", "Other", "CS", "IB", "Engineering", "Physics", "Main"]  # too little time: from left to right; the last one stays whole as long as it can
+piece = 25               # no part of a split block is shorter (minutes)
+shortest = 40            # work is not made shorter than this; then it is cut
+areas = {}               # name = "words|in|a block label", for the hours per area; empty = Main, Physics, Engineering, CS, IB
 
 [search]
-roots = ["~/Aglow/vault", "~/Aglow/plans"]
+roots = ["~/aglow-notes/vault", "~/aglow-notes/plans"]
 skip = ["_ARCHIVE", "Old", "node_modules", "build", "sim_build", "convert", "converted", "originals", "_export", "_study"]  # folder names left out (old plans, build output, drafts)
+areas = {}               # name = ["/piece of a path"]: parts of your notes the agent can search alone
+trust = {}               # "/piece of a path" = 1.2: these count more (or less) in a search
 
-[convert]                # note converter (docs/note-converter-plan.md)
+[convert]                # note converter (system/convert.py)
 claude_pages = 15        # handwritten or scanned pages Claude may read per night
-web_checks = 20          # facts Claude may check on the web per night
+fact_checker = "qwen"    # open facts: "qwen" = local, Wikipedia and own calculation, no limit; "claude"; "qwen+claude" = Claude gets what Qwen left open
+web_checks = 20          # facts Claude may check on the web per night (not used with "qwen")
 claude_model = ""        # "" = your default Claude model
-reader = "auto"          # photographed pages: "auto" = local model first, hard pages by Claude; "claude"; "local"
+reader = "auto"          # photographed pages: "auto" = handwriting by Claude, printed pages by the local model; "claude"; "local" (bad at handwritten formulas)
 auto_night = true        # files in vault/00_Inbox/convert are converted by the night shift
 export_pdf = true        # also make .tex and .pdf
-books = "~/Physics/Books"
-learning = ["03_Knowledge/Physics", "03_Knowledge/IB"]  # here gaps become questions for you, not text
+books = "~/aglow-notes/books"   # PDFs that facts are checked against, optional
+learning = ["03_Knowledge/Physics"]  # here gaps become questions for you, not text

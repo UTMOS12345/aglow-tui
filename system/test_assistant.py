@@ -1,29 +1,36 @@
 #!/usr/bin/env python3
-"""Tests for the chat assistant's checks (task T5).
+"""Tests for the agent: its checks, the loop, who is asked, coding mode, Claude.
 
 Everything runs in temp folders; no real user files, no network, no model server.
 """
 
+import json
 import tempfile
+import threading
+import time
 import unittest
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
 
 import assistant
+import control
+import recall
+from world import TODAY, World
 
 
-class FakeCtx:
-    """Minimal context for Assistant: .cfg, .conf, .save_conf(), .reload_all()."""
+class FakeCtx(control.FileCtx):
+    """The terminal context with all its files in a temp folder."""
 
     def __init__(self, tmp):
-        self.cfg = {"paths": {"vault": tmp}}
-        self.conf = {"shortcuts": [{"key": "n", "label": "N", "cmd": "xdg-open x"}], "schedule": []}
+        folder = Path(tmp) / ".ctx"
+        folder.mkdir(exist_ok=True)
+        (folder / "tui.json").write_text(json.dumps({"shortcuts": [{"key": "n", "label": "N", "cmd": "xdg-open x"}], "schedule": []}))
+        super().__init__({"paths": {"vault": Path(tmp)}}, folder / "tui.json")
 
-    def save_conf(self):
-        pass
 
-    def reload_all(self):
-        pass
+def agent(tmp):
+    return assistant.Assistant(FakeCtx(tmp), recall.Brain([Path(tmp)], [], max_age=0), control.Journal(Path(tmp) / ".ctx" / "journal"))
 
 
 class SearchAppsTests(unittest.TestCase):
@@ -83,7 +90,7 @@ class CommandProblemTests(unittest.TestCase):
         self.assertIn("case-sensitive", msg)
 
     def test_installed_program_is_fine(self):
-        with mock.patch.object(assistant.shutil, "which", return_value="/usr/bin/thing"):
+        with mock.patch.object(control.shutil, "which", return_value="/usr/bin/thing"):
             self.assertIsNone(assistant.command_problem("thing --flag"))
 
     def test_sh_is_allowed(self):
@@ -95,71 +102,92 @@ class PrecheckTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
-        self.a = assistant.Assistant(FakeCtx(self.tmp))
+        self.a = agent(self.tmp)
 
     def test_add_shortcut_key_must_be_one_char(self):
-        msg = self.a._precheck("add_shortcut", {"key": "ab", "label": "X", "cmd": "sh -c true"})
+        msg = self.a._precheck("shortcut", {"action": "add", "key": "ab", "label": "X", "cmd": "sh -c true"})
         self.assertIsInstance(msg, str)
         self.assertIn("one character", msg)
 
     def test_add_shortcut_used_key(self):
-        msg = self.a._precheck("add_shortcut", {"key": "n", "label": "X", "cmd": "sh -c true"})
+        msg = self.a._precheck("shortcut", {"action": "add", "key": "n", "label": "X", "cmd": "sh -c true"})
         self.assertIsInstance(msg, str)
         self.assertIn("already used", msg)
 
     def test_add_shortcut_free_key_valid_command(self):
-        with mock.patch.object(assistant.shutil, "which", return_value="/usr/bin/xdg-open"):
+        with mock.patch.object(control.shutil, "which", return_value="/usr/bin/xdg-open"):
             self.assertIsNone(
-                self.a._precheck("add_shortcut", {"key": "k", "label": "KiCad", "cmd": "kicad"}))
+                self.a._precheck("shortcut", {"action": "add", "key": "k", "label": "KiCad", "cmd": "kicad"}))
 
     def test_add_schedule_block_valid(self):
         self.assertIsNone(self.a._precheck(
-            "add_schedule_block", {"start": "7:30", "end": "8:00", "label": "x"}))
+            "schedule", {"action": "add", "start": "7:30", "end": "8:00", "label": "x"}))
 
     def test_add_schedule_block_bad_time(self):
         msg = self.a._precheck(
-            "add_schedule_block", {"start": "noon", "end": "8:00", "label": "x"})
+            "schedule", {"action": "add", "start": "noon", "end": "8:00", "label": "x"})
         self.assertIsInstance(msg, str)
         self.assertIn("HH:MM", msg)
 
     def test_start_worker_missing_folder(self):
-        msg = self.a._precheck("start_worker",
-                               {"task": "t", "workdir": str(self.tmp / "nope")})
+        msg = self.a._precheck("worker",
+                               {"action": "start", "task": "t", "folder": str(self.tmp / "nope")})
         self.assertIsInstance(msg, str)
         self.assertIn("does not exist", msg)
 
     def test_start_worker_existing_folder(self):
         self.assertIsNone(self.a._precheck(
-            "start_worker", {"task": "t", "workdir": str(self.tmp)}))
+            "worker", {"action": "start", "task": "t", "folder": str(self.tmp)}))
 
 
 class DescribeTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.a = agent(tmp.name)
+
     def test_describe_add_shortcut(self):
-        d = assistant.Assistant.describe(
-            "add_shortcut", {"key": "k", "label": "KiCad", "cmd": "kicad"})
+        d = self.a.describe(
+            "shortcut", {"action": "add", "key": "k", "label": "KiCad", "cmd": "kicad"})
         self.assertIn("[k]", d)
         self.assertIn("KiCad", d)
         self.assertIn("kicad", d)
 
     def test_describe_night_add(self):
-        d = assistant.Assistant.describe("night_add", {"line": "ask :: hi"})
+        d = self.a.describe("night", {"action": "add", "task": "ask :: hi"})
         self.assertIn("ask :: hi", d)
 
     def test_describe_unknown_does_not_crash(self):
-        d = assistant.Assistant.describe("frobnicate", {"x": 1})
+        d = self.a.describe("frobnicate", {"x": 1})
         self.assertIsInstance(d, str)
 
 
 class NeedsOkTests(unittest.TestCase):
+    """The old list of actions that needed his OK: the ones that can't simply be taken back still do."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.a = agent(tmp.name)
+
     def test_all_changing_tools_need_ok(self):
-        for name in ("add_shortcut", "delete_shortcut", "add_schedule_block",
-                     "delete_schedule_block", "start_worker", "stop_worker",
-                     "night_add", "night_start"):
-            self.assertIn(name, assistant.NEEDS_OK)
+        changing = [("shortcut", {"action": "add", "key": "k", "label": "x", "cmd": "true"}), ("shortcut", {"action": "remove", "key": "n"}),
+                    ("schedule", {"action": "add", "label": "x", "start": "8:00", "end": "9:00", "every_day": True}), ("schedule", {"action": "remove", "label": "x"}),
+                    ("worker", {"action": "start", "task": "t", "folder": "/tmp"}), ("worker", {"action": "stop", "job": "1"}),
+                    ("night", {"action": "add", "task": "work ~/x run :: y"}), ("night", {"action": "start"}),
+                    ("write_file", {"path": "x", "content": ""}), ("edit_file", {}), ("run_command", {"command": "ls"}), ("ask_claude", {"task": "t"})]
+        for name, args in changing:
+            self.assertTrue(self.a.must_ask(name, args), (name, args))
+        self.a.trust = "ask"                       # the old way: every change asks
+        for name, args in changing + [("schedule", {"action": "add", "label": "x", "start": "8:00", "end": "9:00"}), ("night", {"action": "add", "task": "ask :: x"}),
+                                      ("capture", {"text": "x"}), ("remember", {"fact": "x"})]:
+            self.assertTrue(self.a.must_ask(name, args), (name, args))
 
     def test_readonly_tools_do_not_need_ok(self):
-        self.assertNotIn("get_today", assistant.NEEDS_OK)
-        self.assertNotIn("search_apps", assistant.NEEDS_OK)
+        for trust in control.TRUST:
+            self.a.trust = trust
+            self.assertFalse(self.a.must_ask("look", {"what": "today"}))
+            self.assertFalse(self.a.must_ask("search_apps", {"query": "x"}))
 
 
 class RunToolTests(unittest.TestCase):
@@ -167,30 +195,31 @@ class RunToolTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
-        self.ctx = FakeCtx(self.tmp)
-        self.a = assistant.Assistant(self.ctx)
+        self.a = agent(self.tmp)
+        self.ctx = self.a.ctx
 
     def test_run_add_shortcut_used_key(self):
         before = len(self.ctx.conf["shortcuts"])
-        result = self.a._run("add_shortcut", {"key": "n", "label": "Dup", "cmd": "xdg-open x"})
+        result = self.a._safe_run("shortcut", {"action": "add", "key": "n", "label": "Dup", "cmd": "xdg-open x"})
         self.assertIsInstance(result, str)
         self.assertIn("already used", result)
         self.assertEqual(len(self.ctx.conf["shortcuts"]), before)
 
     def test_run_add_shortcut_free_key(self):
-        result = self.a._run("add_shortcut", {"key": "k", "label": "KiCad", "cmd": "kicad"})
-        self.assertEqual(result, "added [k]")
+        self.enterContext(mock.patch.object(control.shutil, "which", return_value="/usr/bin/kicad"))
+        result = self.a._run("shortcut", {"action": "add", "key": "k", "label": "KiCad", "cmd": "kicad"})
+        self.assertIn("added [k]", result)
         self.assertIn({"key": "k", "label": "KiCad", "cmd": "kicad"}, self.ctx.conf["shortcuts"])
 
     def test_run_add_schedule_block_sorts(self):
         self.ctx.conf["schedule"].append({"start": "09:00", "end": "10:00", "label": "later", "source": ""})
-        result = self.a._run("add_schedule_block", {"start": "7:30", "end": "8:00", "label": "early"})
-        self.assertEqual(result, "added")
-        self.assertEqual(self.ctx.conf["schedule"][0]["label"], "early")
+        self.ctx.stores["conf"].write_text(json.dumps(self.ctx.conf))
+        result = self.a._run("schedule", {"action": "add", "start": "7:30", "end": "8:00", "label": "early"})
+        self.assertIn("early", result)
+        self.assertEqual(self.ctx.conf["schedule"][0]["label"], "later")          # his template is not touched for one day
+        day = control.aglow.day_schedule(self.ctx.conf, TODAY)
+        self.assertEqual([b["label"] for b in day], ["early", "later"])
 
-
-if __name__ == "__main__":
-    unittest.main()
 
 class AgentTests(unittest.TestCase):
     """Coding mode, path safety, undo, context trimming and the search cap."""
@@ -201,7 +230,7 @@ class AgentTests(unittest.TestCase):
         self.wd = Path(self.tmp.name).resolve() / "proj"
         self.wd.mkdir()
         (self.wd / "a.py").write_text("x = 1\ny = 2\n")
-        self.a = assistant.Assistant(FakeCtx(Path(self.tmp.name)))
+        self.a = agent(Path(self.tmp.name))
         self.a.set_workdir(self.wd)
 
     def tearDown(self):
@@ -245,7 +274,9 @@ class AgentTests(unittest.TestCase):
     def test_auto_approve_only_code_tools(self):
         self.a.auto = True
         self.assertTrue({"write_file", "edit_file", "run_command"} <= assistant.AUTO_OK)
-        self.assertNotIn("add_shortcut", assistant.AUTO_OK)
+        self.assertFalse(self.a.must_ask("run_command", {"command": "ls"}))
+        self.assertTrue(self.a.must_ask("shortcut", {"action": "add"}))
+        self.assertFalse(assistant.AUTO_OK & control.NAMES.keys() if isinstance(control.NAMES, dict) else assistant.AUTO_OK & set(control.NAMES))
 
     def test_parse_day(self):
         from datetime import date
@@ -266,8 +297,9 @@ class AgentTests(unittest.TestCase):
 
     def test_search_cap_and_forced_answer(self):
         self.a.set_workdir(None)
-        call = {"function": {"name": "search_notes", "arguments": '{"query": "q"}'}, "id": "1"}
-        replies = iter([{"content": "", "tool_calls": [call]}] * 7 + [{"content": "final", "tool_calls": []}])
+        call = {"function": {"name": "recall", "arguments": '{"query": "q%d"}'}, "id": "1"}
+        call_n = lambda i: {**call, "function": {**call["function"], "arguments": call["function"]["arguments"] % i}}  # noqa: E731
+        replies = iter([{"content": "", "tool_calls": [call_n(i)]} for i in range(7)] + [{"content": "final", "tool_calls": []}])
         seen_tools = []
 
         def fake_llm(emit=None, tools=True):
@@ -275,11 +307,12 @@ class AgentTests(unittest.TestCase):
             return next(replies)
         with mock.patch.object(self.a, "_llm", side_effect=fake_llm), \
                 mock.patch.object(assistant.qwen, "start"), \
-                mock.patch.object(assistant, "search_notes", return_value="hit"):
+                mock.patch.object(control.Control, "_recall", return_value="hit") as search:
             self.a.ask("q")
             events = self.a.advance(max_rounds=8)
         self.assertEqual(seen_tools[-1], False)  # last round has no tools: it must answer
         self.assertTrue(any(e[0] == "tool" and str(e[3]).startswith("rejected") for e in events))
+        self.assertEqual(search.call_count, assistant.SEARCHES)
         self.assertEqual(events[-1], ("say", "final"))
 
 
@@ -300,7 +333,7 @@ class MemorySessionCheckpointTests(unittest.TestCase):
         (self.wd / "a.py").write_text("v1\n")
         subprocess.run(["git", "-C", str(self.wd), "add", "-A"], check=True)
         subprocess.run(["git", "-C", str(self.wd), "commit", "-qm", "init"], check=True)
-        self.a = assistant.Assistant(FakeCtx(self.vault))
+        self.a = agent(self.vault)
         self.a.set_workdir(self.wd)
 
     def tearDown(self):
@@ -322,7 +355,7 @@ class MemorySessionCheckpointTests(unittest.TestCase):
         self.a.messages.append({"role": "assistant", "content": "hi"})
         self.a.plan = [["step one", True]]
         self.a.save(self.chats)
-        b = assistant.Assistant(FakeCtx(self.vault))
+        b = agent(self.vault)
         b.load(self.a.session_id, self.chats)
         self.assertEqual(b.messages[1:], self.a.messages[1:])
         self.assertEqual(b.plan, [["step one", True]])
@@ -364,7 +397,7 @@ class ClaudeAndMentionTests(unittest.TestCase):
         self.wd.mkdir()
         (self.wd / "a.py").write_text("print('hi')\n")
         (self.wd / "my note.md").write_text("spaced\n")
-        self.a = assistant.Assistant(FakeCtx(Path(self.tmp.name)))
+        self.a = agent(Path(self.tmp.name))
         self.a.set_workdir(self.wd)
 
     def tearDown(self):
@@ -394,7 +427,11 @@ class ClaudeAndMentionTests(unittest.TestCase):
             self.a.set_model("gpt")
 
     def test_ask_claude_needs_ok_never_auto(self):
-        self.assertIn("ask_claude", assistant.NEEDS_OK)
+        for trust in control.TRUST:
+            self.a.trust = trust
+            self.a.auto = True
+            self.a.allow("ask_claude", {"task": "t"})
+            self.assertTrue(self.a.must_ask("ask_claude", {"task": "t"}))
         self.assertNotIn("ask_claude", assistant.AUTO_OK)
 
     def test_claude_mode_routes_to_claude(self):
@@ -406,13 +443,21 @@ class ClaudeAndMentionTests(unittest.TestCase):
                 mock.patch.object(assistant.qwen, "start") as qstart:
             events = self.a.advance()
         self.assertEqual(events[-1], ("say", "hi from claude"))
-        self.assertEqual(run.call_args[0][2], "ask")     # no work folder → read-only
+        self.assertEqual(run.call_args[0][2], "agent")    # it runs Aglow, as Qwen does
+        rules = assistant.claude.command("t", "/tmp", "agent", mcp="{}")
+        self.assertNotIn("read-only: do not", rules[rules.index("--append-system-prompt") + 1])
+        self.assertNotIn("Edit", rules)                   # but files only through Aglow's tools
         qstart.assert_not_called()                        # Qwen not needed
         self.assertEqual(self.a.claude_session, "s1")
         with mock.patch.object(assistant.claude, "run", return_value={"text": "x", "session": "s1"}) as run:
             self.a.ask("again")
             self.a.advance()
         self.assertEqual(run.call_args[0][3], "s1")       # same Claude session resumed
+        self.a.read_only = True                           # `aglow ask`
+        with mock.patch.object(assistant.claude, "run", return_value={"text": "x", "session": "s1"}) as run:
+            self.a.ask("again")
+            self.a.advance()
+        self.assertEqual(run.call_args[0][2], "ask")
 
 
 class ClaudeParseTests(unittest.TestCase):
@@ -440,3 +485,234 @@ class ClaudeParseTests(unittest.TestCase):
         self.assertIn(f"Read(/{claude.qwen.PRIVATE[0]}/**)", cmd)
         self.assertIn("Edit", cmd)
         self.assertEqual(cmd[cmd.index("--resume") + 1], "s")
+
+
+def call(name, cid="1", **args):
+    return {"id": cid, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+
+
+class LoopTests(unittest.TestCase):
+    """The agent in a small second brain; the model's answers are written by the test."""
+
+    def setUp(self):
+        self.w = World(self)
+        self.a = assistant.Assistant(self.w.ctx, self.w.brain, self.w.journal)
+        self.enterContext(mock.patch.object(assistant.qwen, "start"))
+        self.sent = []
+
+    def turn(self, text, *replies):
+        """replies: a text, or a list of tool calls"""
+        replies = iter(replies)
+
+        def llm(emit=None, tools=True):
+            self.sent.append(self.a.context())
+            x = next(replies)
+            return {"content": x if isinstance(x, str) else "", "tool_calls": [] if isinstance(x, str) else x}
+        self.enterContext(mock.patch.object(self.a, "_llm", side_effect=llm))
+        if text is not None:
+            self.a.ask(text)
+        return self.a.advance()
+
+    def test_question_gets_passages_at_once(self):
+        live = []
+        self.enterContext(mock.patch.object(self.a, "_llm", side_effect=lambda *a, **k: self.sent.append(self.a.context()) or {"content": "arctan of mu", "tool_calls": []}))
+        self.a.ask("What is the angle between N and the total force?")
+        self.a.advance(emit=live.append)
+        said = self.sent[0][-1]["content"]
+        self.assertIn("arctan of mu", said)
+        self.assertRegex(said, r"^\[\w{3} \d\d \w{3} \d{4}, \d\d:\d\d")                          # the time goes with the message, not into the system prompt
+        self.assertEqual(live[0][0], "found")
+        self.assertNotIn("now", self.sent[0][-1])
+        self.assertEqual(self.a.said(), "What is the angle between N and the total force?")
+
+    def test_deadline_questions_get_the_days_counted(self):
+        self.turn("when is the space camp deadline?", "in 2 days")
+        self.assertIn("Counted now", self.sent[0][-1]["content"])
+        self.assertIn("2 days left", self.sent[0][-1]["content"])
+
+    def test_system_prompt_stays_the_same(self):
+        before = self.a.system_prompt()
+        self.turn("add gym at 17", [call("schedule", action="add", label="Gym", start="17", end="18")], "done")
+        self.assertEqual(self.a.system_prompt(), before)
+        self.assertIn("never the full solution", before)
+        self.assertIn("Never bring them up", before)
+
+    def test_small_change_runs_at_once_and_goes_back(self):
+        events = self.turn("add gym at 17", [call("schedule", action="add", label="Gym", start="17", end="18")], "Gym is at 17:00.")
+        self.assertEqual([e[0] for e in events], ["tool", "say"])
+        self.assertIn("Gym", self.a.control.see_day({}))
+        self.assertIn("taken back", self.a.take_back())
+        self.assertNotIn("Gym", self.a.control.see_day({}))
+        self.assertIn("I undid your change", self.a.messages[-1]["content"])
+
+    def test_big_change_asks_and_no_means_no(self):
+        steps = [call("schedule", "1", action="remove", label="Lunch"), call("capture", "2", text="lunch moved")]
+        events = self.turn("remove lunch", steps)
+        self.assertEqual(events[-1][0], "confirm")
+        self.assertEqual(len(self.a.pending), 2)                       # what comes after the question waits too
+        events, more = self.a.answer(False)
+        self.assertFalse(more)
+        self.assertIn("Lunch", self.a.control.see_day({}))
+        self.assertIn("Don't offer it again", self.a.messages[-2]["content"])
+        self.assertNotIn("lunch moved", self.w.read(f"00_Inbox/{TODAY}.md"))
+        self.assertEqual([m["tool_call_id"] for m in self.a.messages if m["role"] == "tool"], ["1", "2"])
+
+    def test_yes_runs_the_rest_too(self):
+        self.turn("remove lunch", [call("schedule", "1", action="remove", label="Lunch"), call("capture", "2", text="lunch moved")])
+        events, more = self.a.answer(True)
+        self.assertEqual((len(events), more), (2, False))
+        self.assertNotIn("Lunch", self.a.control.see_day({}))
+        self.assertIn("lunch moved", self.w.read(f"00_Inbox/{TODAY}.md"))
+
+    def test_always_is_only_for_this_kind(self):
+        self.turn("remove lunch", [call("schedule", "1", action="remove", label="Lunch")])
+        self.a.answer(True, always=True)
+        self.assertFalse(self.a.must_ask("schedule", {"action": "remove", "label": "Main"}))
+        self.assertTrue(self.a.must_ask("schedule", {"action": "add", "every_day": True}))
+        self.a.allow("convert", {"action": "drop"})
+        self.assertTrue(self.a.must_ask("convert", {"action": "drop"}))         # never for the hard ones
+        self.a.reset()
+        self.assertTrue(self.a.must_ask("schedule", {"action": "remove", "label": "Main"}))
+
+    def test_a_number_answers_his_question(self):
+        for reply, expected in [("Which one: 2 or 3?", True), ("1. Main\n2. Physics", True), ("Gym is at 17:00.", False), ("", False)]:
+            self.a.messages = [{"role": "assistant", "content": reply}]
+            self.assertEqual(self.a.expects_answer(), expected, reply)
+        self.assertTrue(self.a.can_allow("schedule", {"action": "remove"}))
+        self.assertFalse(self.a.can_allow("convert", {"action": "drop"}))
+        self.assertFalse(self.a.can_allow("ask_claude", {"task": "x"}))
+
+    def test_looking_around_ends(self):
+        events = self.turn("x", *([call("list_dir", path=str(self.w.vault), n=i)] for i in range(assistant.LOOKS + 1)), "I could not find it")
+        self.assertIn("Stop here", events[assistant.LOOKS][3])
+        self.assertFalse(str(events[assistant.LOOKS - 1][3]).startswith("rejected"))
+
+    def test_learning_questions_bring_the_rule_along(self):
+        self.turn("why is a longer wire easier to stretch?", "What stays the same for each metre of it?")
+        self.assertIn("do NOT explain", self.sent[-1][-1]["content"])
+        self.turn("when did I write about the ladder?", "today")
+        self.assertNotIn("do NOT explain", self.sent[-1][-1]["content"])
+
+    def test_same_call_twice_is_stopped(self):
+        again = call("look", what="ib")
+        events = self.turn("look", [again], [again], "ok")
+        self.assertIn("already did exactly this", events[1][3])
+        events = self.turn("x", [call("look", what="inbox")], [call("inbox", action="tick", item="tape")], [call("look", what="inbox")], "ok")
+        self.assertFalse([e for e in events if e[0] == "tool" and str(e[3]).startswith("rejected")])     # after a change it may look again
+
+    def test_bad_calls_go_back_to_the_model(self):
+        events = self.turn("x", [{"id": "1", "function": {"name": "schedule", "arguments": "{broken"}}], [call("fly", to="moon")], "sorry")
+        self.assertTrue(all(str(e[3]).startswith("rejected") for e in events[:2]))
+        self.assertIn("there is no tool fly", events[1][3])
+
+    def test_ask_changes_nothing(self):
+        self.a.read_only = True
+        events = self.turn("capture this", [call("capture", text="x y z")], "I can only look")
+        self.assertIn("read-only", events[0][3])
+        self.assertNotIn("x y z", self.w.read(f"00_Inbox/{TODAY}.md"))
+
+    def test_stop_leaves_a_chat_that_can_go_on(self):
+        def llm(emit=None, tools=True):
+            self.a.cancel = True
+            return {"content": "", "tool_calls": [call("capture", text="should not happen")]}
+        self.a.ask("x")
+        with mock.patch.object(self.a, "_llm", side_effect=llm):
+            events = self.a.advance()
+        self.assertEqual(events[-1], ("say", "(stopped)"))
+        self.assertEqual(self.a.messages[-1]["role"], "tool")
+        self.assertNotIn("should not happen", self.w.read(f"00_Inbox/{TODAY}.md"))
+
+    def test_routines_bring_their_facts(self):
+        for name, facts in [("/morning", ["Main", "Send the space camp form"]), ("/evening", ["buy black tape", "What went well?"]), ("/inbox", ["the summer school"]), ("/week", ["space camp"])]:
+            text = self.a.routine(name)
+            for f in facts:
+                self.assertIn(f, text, name)
+            self.assertNotIn("flamingo", text)
+        self.a.ask(self.a.routine("/evening"), shown="/evening")
+        self.assertEqual(self.a.title(), "/evening")
+        self.assertFalse(self.a.control.his_words("Open inbox items"))          # the routine's text is not his words
+
+    def test_mentioned_files_are_not_his_words(self):
+        self.w.write("00_Inbox/a.md", "You were very productive today")
+        self.a.ask(f"look at @{self.w.vault}/00_Inbox/a.md")
+        self.assertIn("very productive", self.a.messages[-1]["content"])
+        self.assertFalse(self.a.control.his_words("You were very productive today"))
+
+    def test_saved_chat_keeps_what_he_said(self):
+        self.turn("What is the angle between N and the total force?", "arctan of mu")
+        self.a.save(self.w.root / "chats")
+        b = assistant.Assistant(self.w.ctx, self.w.brain, self.w.journal)
+        b.load(self.a.session_id, self.w.root / "chats")
+        self.assertEqual((b.title(), b.said()), (self.a.title(), self.a.said()))
+        self.assertIn("angle between N", self.a.control.run("recall", {"query": "angle total force", "where": "chats"}))
+
+    def test_new_chats_within_one_second(self):
+        ids = [self.a.session_id]
+        for _ in range(3):
+            self.a.reset()
+            ids.append(self.a.session_id)
+        self.assertEqual(len(set(ids)), 4)
+        self.assertEqual(sorted(ids), ids)
+
+    def test_which_messages_are_searched(self):
+        yes = ["What did I write about friction?", "when is the contest deadline", "Explain the ladder problem to me", "Что я писал про трение?"]
+        no = ["add gym at 17", "ok do it", "what's on today?", "/week", "show my grades please", "yes", "what did you change?", "show me my calendar please"]
+        self.assertEqual([x for x in yes if not assistant.wants_notes(x)], [])
+        self.assertEqual([x for x in no if assistant.wants_notes(x)], [])
+
+
+class ClaudeToolsTests(unittest.TestCase):
+    """Claude's calls follow the same rules."""
+
+    def setUp(self):
+        self.w = World(self)
+        self.a = assistant.Assistant(self.w.ctx, self.w.brain, self.w.journal)
+        self.events = []
+        self.a.emit = self.events.append
+
+    def test_reading_and_changing(self):
+        self.assertIn("Main", self.a.tool_for_claude("look", {"what": "day"}))
+        self.assertEqual("captured", self.a.tool_for_claude("capture", {"text": "from claude"}))
+        self.assertIn("from claude", self.w.read(f"00_Inbox/{TODAY}.md"))
+        self.assertEqual(self.w.journal.entries()[0]["by"], "claude")
+        self.assertIn("only read", self.a.tool_for_claude("capture", {"text": "x"}, full=False))
+        self.assertIn("off limits", self.a.tool_for_claude("note", {"action": "create", "note": "x", "folder": "06_Private", "text": "y"}))
+        self.assertFalse((self.w.vault / "06_Private/x.md").exists())
+
+    def ask_for(self, yes, always=False):
+        out = []
+        t = threading.Thread(target=lambda: out.append(self.a.tool_for_claude("schedule", {"action": "remove", "label": "Lunch"})))
+        t.start()
+        until = time.time() + 5
+        while not self.a.waiting and time.time() < until:
+            time.sleep(0.01)
+        self.assertEqual(self.events[-1][0], "confirm")
+        self.a.decide(yes, always)
+        t.join(5)
+        return out[0]
+
+    def test_waits_for_his_answer(self):
+        self.assertIn("declined", self.ask_for(False))
+        self.assertIn("Lunch", self.a.control.see_day({}))
+        self.ask_for(True, always=True)
+        self.assertNotIn("Lunch", self.a.control.see_day({}))
+        self.assertIsNone(self.a.waiting)
+        self.assertFalse(self.a.must_ask("schedule", {"action": "remove", "label": "Lunch", "date": str(TODAY + timedelta(days=1))}))
+
+    def test_stop_while_it_waits(self):
+        threading.Timer(0.1, lambda: setattr(self.a, "cancel", True)).start()
+        self.assertIn("declined", self.a.tool_for_claude("schedule", {"action": "remove", "label": "Lunch"}))
+        self.assertIsNone(self.a.waiting)
+
+    def test_claude_turn_gives_it_the_tools(self):
+        with mock.patch.object(assistant.claude, "run", return_value={"text": "ok", "session": "s"}) as run:
+            self.a.claude_turn("task", full=True)
+        self.assertIn("mcpServers", run.call_args[1]["mcp"])
+        self.assertIn("never the full solution", run.call_args[1]["extra"])
+        names = {t["name"] for t in assistant.FOR_CLAUDE}
+        self.assertTrue({"recall", "look", "schedule", "note", "undo"} <= names)
+        self.assertNotIn("aglow_code", names)
+
+
+if __name__ == "__main__":
+    unittest.main()

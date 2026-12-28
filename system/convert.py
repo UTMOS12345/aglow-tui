@@ -7,11 +7,12 @@
     aglow convert approve <note> [--to FOLDER | --public "04 Lessons"]
     aglow convert approve-all <group>         file every note of a group that has nothing disputed
     aglow convert approve-book <group> [--to FOLDER]   file a notebook as ONE note + one PDF + .tex, not as single notes
-    aglow convert publish-book <group>        copy a filed notebook to the PUBLIC Physics Vault (again = renew); no commit, no push
-    aglow convert sync                        filed notes that you changed: PDF, .tex and Physics Vault copy again (also by itself)
+    aglow convert publish-book <group>        copy a filed notebook to the public vault (again = renew); no commit, no push
+    aglow convert sync                        filed notes that you changed: PDF, .tex and public vault copy again (also by itself)
     aglow convert make summary|cards|practice <note>   more from one note, in _study/ beside it (local Qwen)
     aglow convert bench [--fast] [names]      the test set: did a change make the converter better or worse?
     aglow phone                               send photos from the phone (QR code), start and watch a conversion there
+    aglow convert facts                       check all open facts now with the local Qwen, also the steps of your solutions (slow)
     aglow convert reject <note> [reason]      write it again, following the reason
     aglow convert drop <note>                 throw the draft away (originals stay)
     aglow convert book                        make the one PDF of each notebook again (it also happens by itself)
@@ -52,7 +53,7 @@ OPEN = ("queued", "running", "waiting", "failed")     # jobs that a run picks up
 STAGING_KEYS = ("target", "job", "merge_into", "note")  # frontmatter only used while staged
 ORIGINAL_PAGES = "> [!quote]- Original pages"
 MAX_TRIES = 3
-PUBLIC_BOOKS = "04 Lessons/Solved problems"      # where a notebook goes in the Physics Vault
+PUBLIC_BOOKS = "04 Lessons/Solved problems"      # where a notebook goes in the public vault
 WEB_JOBS = 3        # notes looked up on the web at the same time
 MANY_NOTES = 4      # from here on the web checks of a group come after all other checks
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp", ".heic"}
@@ -121,7 +122,7 @@ def embedded_pictures(files):
             if Path(ref).suffix.lower() not in PICTURES or "://" in ref:
                 continue
             near = [note.parent / ref, note.parent / "attachments" / name, by_name.get(name),
-                    cc.ATTACH / name, cc.PHYSICS_VAULT / "attachments" / name]
+                    cc.ATTACH / name, cc.PUBLIC_VAULT / "attachments" / name]
             for f in near:
                 try:
                     if f and f.is_file() and not f.is_symlink() and cc.guard(f):
@@ -681,19 +682,50 @@ def rechecks():
     return [(j, n) for j, n in staged() + filed if n.get("open")]
 
 
-def recheck(log=say, stop=lambda: False):
-    """Use web checks that are left for the open facts of drafts that still wait. Your edits in a draft stay:
-    marks are only inserted, and a fact whose sentence you changed gets none. Returns the jobs that changed."""
+def recheck(log=say, stop=lambda: False, steps=False):
+    """Look up the open facts of drafts and filed notes. Your edits stay: marks are only inserted, and a fact whose
+    sentence you changed gets none. The local Qwen has no limit; Claude (if you want him, see fact_checker) has one per night.
+    steps: also work out the steps of your own solutions, which takes minutes each. Returns the jobs that changed."""
+    who = cc.OPTIONS["fact_checker"]
+    changed = {}
+    for with_qwen in [True] * (who != "claude") + [False] * (who != "qwen"):
+        changed.update({j["id"]: j for j in recheck_with(with_qwen, log, stop, steps)})
+    return list(changed.values())
+
+
+def recheck_with(with_qwen, log, stop, steps):
     import conv_check
     broken = []                                      # no login, limit reached: use the answers that came, then stop
 
     def look_up(entry):
-        ask = [c for c in entry[1]["open"] if conv_check.sendable(c["claim"])]
+        if with_qwen:
+            return with_the_local_model(entry)
+        ask = [c for c in entry[1]["open"] if conv_check.sendable(c["claim"]) and c.get("kind", "general") == "general"]
         return (*entry, ask, *(conv_check.web_check(ask, cc.ask_claude) if ask else ({}, [])))
+
+    def with_the_local_model(entry):
+        import conv_facts
+        job, n = entry
+        whole = {c["id"]: c for c in (cc.read_json(job_dir(job["id"]) / f"check-{n['n']}" / "check.json", {}) or {}).get("claims", [])}
+        ask = [{**whole.get(c["id"], {}), **c} for c in n["open"]]
+        path = cc.STAGING / job["id"] / n["file"]
+        md = conv_live.read(job, n) if n["status"] != "ready" else path.read_text(encoding="utf-8") if path.is_file() else None
+        if md is None:
+            return job, n, ask, {}, []
+        log(f"  facts of “{n['title']}” ({len(ask)} open)")
+        return job, n, ask, conv_facts.settle_open(ask, conv_layout.unlink(md)[0], steps=steps, stop=stop, log=lambda s: log(f"    {s}"),
+                                                      folders=(cc.ATTACH, path.parent / "files", path.parent)), []
 
     def answers():
         """Several notes at a time while there is budget for all of them, else one by one (the first note first)."""
         todo = rechecks()
+        if with_qwen:
+            for entry in todo:
+                if stop():
+                    return
+                if any(steps or c.get("kind") != "step" for c in entry[1]["open"]):
+                    yield look_up(entry)
+            return
         while todo and not broken and not stop() and (left := cc.budget_left("web_checks")) > 0:
             k = WEB_JOBS if sum(len(n["open"]) for _, n in todo[:WEB_JOBS]) <= left else 1
             with ThreadPoolExecutor(k) as pool:
@@ -715,17 +747,20 @@ def recheck(log=say, stop=lambda: False):
         filed = bool(n) and n["status"] != "ready"
         if not n or (conv_live.read(job, n) is None if filed else job["status"] != "ready" or not path.is_file()):
             continue
-        news = [{**c, "status": found[c["id"]]["status"], "method": "web", "note": found[c["id"]]["note"],
-                 "source": found[c["id"]]["source"]} for c in ask if c["id"] in found]
+        news = [{**{k: v for k, v in c.items() if k not in ("trail", "context")}, "method": "web", **found[c["id"]]} for c in ask if c["id"] in found]
+        kinds = {c["id"]: {k: c[k] for k in ("kind", "topic") if c.get(k)} for c in ask}
+        n["open"] = [{**c, **kinds.get(c["id"], {})} for c in n["open"]]
         text = conv_live.read(job, n) if filed else path.read_text(encoding="utf-8")
         plain, links = conv_layout.unlink(text)      # the facts know the text without links
         md, skipped = conv_check.mark(plain, news)
         md = conv_layout.put_links(md, links)
         n["warnings"] = [w for w in n["warnings"] if "web budget is used up" not in w]
         if skipped:
-            n["warnings"].append("checked on the web, but the sentence is not in the draft any more: " + ", ".join(
+            n["warnings"].append("checked, but the sentence is not in the draft any more: " + ", ".join(
                 readable(c["claim"]) for c in news if c["id"] in skipped))
-        n["open"] = [c for c in n["open"] if c["id"] not in asked and conv_check.sendable(c["claim"])]
+        last = who_is_last(with_qwen)                # with qwen+claude, a general fact that Qwen left open waits for Claude
+        n["open"] = [c for c in n["open"] if not (c["id"] in found or c["id"] in asked and (last or c.get("kind") != "general"))
+                     and (with_qwen or c.get("kind") == "step" or conv_check.sendable(c["claim"]))]
         n["disputed"] += [c for c in news if c["status"] == "disputed"]
         if news:
             n["checked"] = recount(n["checked"], news)
@@ -747,6 +782,10 @@ def recheck(log=say, stop=lambda: False):
     return changed
 
 
+def who_is_last(with_qwen):
+    return cc.OPTIONS["fact_checker"] != "qwen+claude" or not with_qwen
+
+
 def book_facts(job):
     """The line `checked:` of a notebook filed as one note, counted again over all its jobs."""
     counts = [0] * 3
@@ -763,7 +802,7 @@ def book_facts(job):
 
 
 def sync(log=None, now=False):
-    """PDF, .tex and the copy in the Physics Vault follow the filed notes (see conv_live.py)."""
+    """PDF, .tex and the copy in the public vault follow the filed notes (see conv_live.py)."""
     log = log or say
 
     def learn(job, name, old, new):
@@ -880,7 +919,7 @@ def queue():
     return out
 
 
-def run_all(log=say, stop=lambda: False, **opts):
+def run_all(log=say, stop=lambda: False, steps=False, **opts):
     """Intake, then every open job. `stop` is asked between jobs (the night shift's end time)."""
     _, warnings = intake()
     for w in warnings:
@@ -891,7 +930,7 @@ def run_all(log=say, stop=lambda: False, **opts):
             break
         done.append(run_job(j["id"], log, **opts))
     if opts.get("web", True):
-        for j in recheck(log, stop):
+        for j in recheck(log, stop, steps):
             done = [x for x in done if x["id"] != j["id"]] + [j]
     for j in second_look(log, stop):
         done = [x for x in done if x["id"] != j["id"]] + [j]
@@ -1121,19 +1160,19 @@ def export_final(staged_md, dest):
 
 
 def approve_public(job, note, body, fields, files, folder):
-    """Copy a note to the PUBLIC Physics Vault: no originals, no personal data, its checker must pass.
+    """Copy a note to the public vault: no originals, no personal data, its checker must pass.
     Nothing is committed or pushed here."""
-    pv = cc.PHYSICS_VAULT.resolve()
+    pv = cc.PUBLIC_VAULT.resolve()
     dest_dir = cc.guard(pv / folder)  # resolved, so "04 Lessons/../private" is judged by where it really ends
     inside = dest_dir.relative_to(pv).parts if pv in dest_dir.parents else ()
     if not inside or not re.match(r"\d\d ", inside[0]) or not dest_dir.is_dir():
-        raise cc.Refused("choose an existing numbered folder of the Physics Vault, e.g. --public \"04 Lessons\"")
+        raise cc.Refused("choose an existing numbered folder of the public vault, e.g. --public \"04 Lessons\"")
     n = len(re.findall(r"(?m)^(?:> ?)+\[!warning\] Disputed", body))
     if n:
         raise cc.Refused(f"{n} disputed fact(s) are still in the note: correct them and delete the callouts first")
     dest = dest_dir / note["file"].replace(" (merge proposal)", "")
     if dest.exists():
-        raise cc.Refused(f"{dest.name} already exists in the Physics Vault")
+        raise cc.Refused(f"{dest.name} already exists in the public vault")
     body = re.sub(re.escape(ORIGINAL_PAGES) + r"\n(?:>.*\n?)*", "", body).rstrip("\n") + "\n"
     known = {p.stem for d in sorted(pv.iterdir()) if re.match(r"\d\d ", d.name) for p in d.rglob("*.md")}
     pictures = sorted(n for n in embeds(body) if (files / n).is_file())
@@ -1147,7 +1186,7 @@ def approve_public(job, note, body, fields, files, folder):
         for name in pictures:
             to = pv / "attachments" / name
             if to.exists():
-                raise cc.Refused(f"attachments/{name} already exists in the Physics Vault")
+                raise cc.Refused(f"attachments/{name} already exists in the public vault")
             written.append(to)
             subprocess.run(["magick", str(files / name), "-strip", str(to)], check=True, capture_output=True, timeout=60)
         written.append(dest)
@@ -1161,7 +1200,7 @@ def approve_public(job, note, body, fields, files, folder):
         raise
     note["public"] = str(dest)
     save(job)
-    return (f"copied to the Physics Vault: {dest.relative_to(pv)} (not committed). "
+    return (f"copied to the public vault: {dest.relative_to(pv)} (not committed). "
             "The draft still waits: approve it for your own vault, or drop it.")
 
 
@@ -1175,19 +1214,19 @@ def three_way(mine, base, theirs):
 
 
 def publish_book(text, folder):
-    """Copy a notebook that is filed as one note to the Physics Vault exactly as it is: note, pictures, PDF, .tex.
+    """Copy a notebook that is filed as one note to the public vault exactly as it is: note, pictures, PDF, .tex.
     Refused: personal data, photos with GPS data, errors of that vault's checker. Run it again after corrections: it
     renews its own copy; what he edited in the copy stays (both changes are merged). No commit, no push."""
     hits = [j for j in jobs() if j.get("filed_book") and not j.get("joins") and text.lower() in (j["title"].lower(), j["id"])]
     if len(hits) != 1:
         raise cc.Refused(f"no notebook filed as one note is called “{text}” (first: aglow convert approve-book)")
-    job, pv = hits[0], cc.PHYSICS_VAULT.resolve()
+    job, pv = hits[0], cc.PUBLIC_VAULT.resolve()
     src, dest_dir = conv_live.find(job["filed_book"]), cc.guard(pv / folder)
     if not src:
         raise cc.Refused(f"the note {Path(job['filed_book']).name} is not in the vault any more")
     inside = dest_dir.relative_to(pv).parts if pv in dest_dir.parents else ()
     if not inside or not re.match(r"\d\d ", inside[0]) or not dest_dir.is_dir():
-        raise cc.Refused("choose an existing numbered folder of the Physics Vault, e.g. \"04 Lessons/Solved problems\"")
+        raise cc.Refused("choose an existing numbered folder of the public vault, e.g. \"04 Lessons/Solved problems\"")
     md = src.read_text(encoding="utf-8")
     dates = lambda m: re.sub(r"\d", "", m[0])          # photo_10_2026-12-25_23-26-43.jpg is not a phone number
     if found := cc.personal_hits(re.sub(r"[\w-]+\.(?:jpe?g|png|webp|gif|svg|heic)\b", dates, md, flags=re.I)):
@@ -1218,7 +1257,7 @@ def publish_book(text, folder):
         if p == copy and edited and base.is_file():
             continue
         if sha(b) not in (mine.get(str(p)), sha(new[p])):
-            raise cc.Refused(f"{p.relative_to(pv)} is already in the Physics Vault and is not my copy, or was edited there")
+            raise cc.Refused(f"{p.relative_to(pv)} is already in the public vault and is not my copy, or was edited there")
     try:
         for p, b in new.items():
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -1232,7 +1271,7 @@ def publish_book(text, folder):
     base.write_bytes(fresh)
     job["public"], job["public_folder"] = {**mine, **{str(p): sha(b) for p, b in new.items()}}, folder
     save(job)
-    return f"copied to the Physics Vault: {(dest_dir / src.name).relative_to(pv)}, {len(new)} files (not committed)"
+    return f"copied to the public vault: {(dest_dir / src.name).relative_to(pv)}, {len(new)} files (not committed)"
 
 
 def vault_check(pv, name):
@@ -1354,10 +1393,19 @@ def note_line(note):
     return " · ".join(bits)
 
 
+def facts_line():
+    """Who checks facts, and what still waits."""
+    who = cc.OPTIONS["fact_checker"]
+    opened = [c for _, n in rechecks() for c in n["open"]]
+    steps = sum(c.get("kind") == "step" for c in opened)
+    return (f", {cc.budget_left('web_checks')} of {cc.OPTIONS['web_checks']} web checks left" if who != "qwen" else "") + (
+        f" · {len(opened)} open facts wait for " + ("Claude" if who == "claude" else "Qwen (no limit)") + (f", {steps} of them steps for the night" if steps else "") if opened else "")
+
+
 def status():
     import conv_readers
-    lines = [f"Claude tonight: {cc.budget_left('claude_pages')} of {cc.OPTIONS['claude_pages']} pages, "
-             f"{cc.budget_left('web_checks')} of {cc.OPTIONS['web_checks']} web checks left",
+    lines = [f"Claude tonight: {cc.budget_left('claude_pages')} of {cc.OPTIONS['claude_pages']} pages"
+             + facts_line(),
              f"Pages are read by: {conv_readers.active()}"]
     waiting = staged()
     lines.append(f"\nWaiting for your OK: {len(waiting)}")
@@ -1440,6 +1488,11 @@ def main(argv=None):
             print(reject(name, reason))
         elif cmd == "drop":
             print(drop(rest))
+        elif cmd == "facts":
+            changed = recheck(steps=True)
+            if changed:
+                sync(now=True)
+            print("\n" + status())
         elif cmd == "book":
             refresh_books()
             print("\n".join(j["book"]["file"] for j in jobs() if j["status"] == "ready" and j.get("book")) or "no notebook is waiting")

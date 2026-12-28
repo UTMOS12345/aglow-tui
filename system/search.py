@@ -130,7 +130,7 @@ def main():
     query = " ".join(sys.argv[1:])
     import aglow
     conf = aglow.load_config()["search"]
-    roots = [Path(r).expanduser() for r in conf["roots"]]
+    roots = [aglow.place.expand(r) for r in conf["roots"]]
     index = Index(iter_docs(roots, conf.get("skip", ())))
     results = index.search(query, k=10)
     if not results:

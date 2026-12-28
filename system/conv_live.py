@@ -3,7 +3,7 @@
 
     aglow convert sync                 look at all filed notes now (also: every night, and when the dashboard's view `-` opens)
 
-- He edited a filed note      -> its PDF and .tex are made again, a copy in the Physics Vault is renewed (never committed)
+- He edited a filed note      -> its PDF and .tex are made again, a copy in the public vault is renewed (never committed)
 - a fact is still open        -> it goes on getting the web checks that are left over (convert.recheck uses `read` / `write`)
 - he renamed or moved a note  -> it is found again by its name
 - a folder with the name of a filed notebook is dropped -> its new pages become new chapters of that note (convert.approve_book)
@@ -193,7 +193,7 @@ def rebuild(kind, path):
 
 
 def sync(jobs, folder_of, save, log=lambda s: None, publish=None, learn=None, now=False):
-    """Renew what belongs to filed notes that changed. jobs: all jobs. save(job id, live) stores what was seen. publish(job) renews the copy in the Physics Vault.
+    """Renew what belongs to filed notes that changed. jobs: all jobs. save(job id, live) stores what was seen. publish(job) renews the copy in the public vault.
     learn(job, name, old text, new text) sees his corrections. Returns [what was renewed]."""
     done = []
     for job in jobs:
@@ -226,7 +226,7 @@ def sync(jobs, folder_of, save, log=lambda s: None, publish=None, learn=None, no
                 try:
                     log(f"  {publish(job)}")
                 except cc.Refused as e:
-                    log(f"  ! Physics Vault: {e}")
+                    log(f"  ! public vault: {e}")
             done.append(path.stem)
         if changed:
             save(job["id"], live)                   # only this part: publish() has saved the job in the meantime

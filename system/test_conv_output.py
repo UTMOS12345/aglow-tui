@@ -29,8 +29,8 @@ class OutputTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.vault = Path(tmp.name).resolve() / "vault"
-        (self.vault / "03_Knowledge/BM").mkdir(parents=True)
-        self.note = self.vault / "03_Knowledge/BM/Break even.md"
+        (self.vault / "03_Knowledge/Business").mkdir(parents=True)
+        self.note = self.vault / "03_Knowledge/Business/Break even.md"
         self.note.write_text(NOTE)
         for k, v in {"VAULT": self.vault, "STAGING": self.vault / "00_Inbox/converted"}.items():
             p = mock.patch.object(cc, k, v)
@@ -51,7 +51,7 @@ class OutputTests(unittest.TestCase):
                          {"q": "Who found it?", "a": "Someone", "from": "found by someone else"},
                          {"q": "How many loaves then?", "a": "2500", "from": "contribution 3 needs 2000 loaves"})
         said = o.make("cards", "break even", chat)
-        self.assertIn("2 lines in 03_Knowledge/BM/_study/Break even – cards.md", said)
+        self.assertIn("2 lines in 03_Knowledge/Business/_study/Break even – cards.md", said)
         self.assertIn("2 more were thrown away", said)
         md = (self.note.parent / "_study/Break even – cards.md").read_text()
         self.assertIn("Break-even output? :: $Q = \\frac{FC}{c}$\n", md)

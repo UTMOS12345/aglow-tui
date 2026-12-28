@@ -282,7 +282,7 @@ class WriteTests(unittest.TestCase):
         items = [{"title": "A", "folder": "x", "tags": [], "blocks": [1]}, {"title": "a", "folder": "x", "tags": [], "blocks": [1]}]
         with mock.patch.object(w, "plan", return_value=items), \
                 mock.patch.object(w, "write_note", side_effect=[RuntimeError("bad"), {"title": "ok"}]):
-            out = w.write_job(read)
+            out = w.write_job(read, chat=replies('{"type": "general"}', '{"type": "general"}'))     # never the real model
         self.assertEqual(len(out["notes"]), 1)
         self.assertIn("bad", out["warnings"][0])
         self.assertEqual(items[1]["title"], "a (2)")

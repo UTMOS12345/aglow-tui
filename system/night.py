@@ -4,9 +4,10 @@
 Queue: vault/99_System/Night queue.md, one task per line (edit it in Obsidian or with `qwen night add`):
   - [ ] ask :: Write 10 practice questions on D latches vs flip-flops, answers at the end
   - [ ] ask ~/notes/fsm.md :: Quiz me on these notes (files before :: are used as source material)
-  - [ ] summarize ~/notes/long.md "~/Aglow/vault/03_Knowledge/x.md" :: key formulas and traps
+  - [ ] summarize ~/notes/long.md "~/aglow-notes/vault/03_Knowledge/x.md" :: key formulas and traps
   - [ ] work ~/Coding/myrepo run :: Write unittest tests for utils.py. Done when python3 -m unittest passes.
   - [ ] convert :: the drop folder   (note converter: vault/00_Inbox/convert; added by itself when files wait there)
+  - [ ] cards :: check new answers   (memory: Qwen reads answers nobody has looked at; added by itself)
 
 Rules: `work` needs a git repo (so you can review/undo the diff); private folders are refused.
 Done lines become [x] with a link to the output; failed lines become [!].
@@ -36,13 +37,15 @@ import qwen  # noqa: E402
 import worker  # noqa: E402
 
 CFG = aglow.load_config()
-NIGHT = {"until": "07:00", "auto_practice": True, "self_check": True, **CFG.get("night", {})}
+NIGHT = {"until": "07:00", "auto_practice": True, "self_check": True, "work_minutes": 60, **CFG.get("night", {})}
+POLL = 10     # seconds between two looks at a coding task
+GRACE = 120   # seconds a worker gets to stop by itself when its time is up
 CONTEXT_LIMIT = 150_000  # characters of source material for an ask task
 VAULT = CFG["paths"]["vault"]
 QUEUE = VAULT / "99_System" / "Night queue.md"
 OUT = VAULT / "04_Sources" / "night"
 STATE = qwen.STATE / "night.json"
-TASK = re.compile(r"^- \[ \] (ask|summarize|work|convert)\b\s*(.*?)\s*::\s*(.+)$")
+TASK = re.compile(r"^- \[ \] (ask|summarize|work|convert|cards)\b\s*(.*?)\s*::\s*(.+)$")
 QUEUE_HEADER = """---
 tags: [system, night]
 ---
@@ -54,6 +57,7 @@ Formats:
 - `- [ ] summarize <file> <file> :: <what to focus on>`: quote paths with spaces
 - `- [ ] work <git repo folder> [run] :: <task with a 'done when'>`: a coding worker; `run` allows tests
 - `- [ ] convert :: the drop folder`: the note converter (files in 00_Inbox/convert); added by itself when files wait
+- `- [ ] cards :: check new answers`: Qwen reads the answers on new cards; added by itself
 
 ## Tasks
 """
@@ -132,6 +136,8 @@ def check(kind, args):
         return "unbalanced quotes in the paths"
     if kind == "convert":
         return "convert takes no files; put them in 00_Inbox/convert" if words else None
+    if kind == "cards":
+        return "cards takes no files" if words else None
     if kind == "summarize" and not words:
         return "summarize needs at least one file"
     if kind in ("ask", "summarize"):
@@ -172,17 +178,47 @@ def run_convert(stop_at):
     """The note converter on everything in the drop folder (stops between two jobs when time is up)."""
     import convert
     done = convert.run_all(log=lambda s: write_state(current=aglow.shorten(f"convert: {s.strip()}", 80)),
-                           stop=lambda: datetime.now() >= stop_at or (STATE.parent / "night.stop").exists())
+                           stop=lambda: datetime.now() >= stop_at or (STATE.parent / "night.stop").exists(), steps=True)
     ready = sum(len(j["notes"]) for j in done if j["status"] == "ready")
     failed = [j for j in done if j["status"] == "failed"]
     short = f"{ready} note(s) ready for your OK" + (f", {len(failed)} job(s) failed" if failed else "")
     return not failed, short if done else "nothing to convert", None, convert.report(done)
 
 
+def run_cards():
+    """Qwen reads new answers on his cards. Its opinion stands beside the card (view =), nothing is changed."""
+    import memory
+    done = memory.check(CFG, memory.load(CFG))
+    odd = [(c, r) for c, r in done if r["verdict"] != "fine"]
+    return True, f"{len(done)} answers checked, look again at {len(odd)}", None, "\n".join(
+        f"- **{c.q}** ({r['verdict']}) {r['hint']}" for c, r in odd)
+
+
+def wait_for(jid, end):
+    """Wait for a coding task and return its job. It always comes back: a worker that died is noticed, and when the
+    time is up the worker is asked to stop, then ended."""
+    asked = None
+    while True:
+        running = worker.process(jid)       # looked up before the status: a job that finishes just now has not died
+        job = json.loads((worker.JOBS / jid / "job.json").read_text())
+        if job["status"] in ("done", "failed"):
+            return job
+        if not running:
+            return worker.give_up(jid, "the worker process died (killed, or out of memory)")
+        if not asked and datetime.now() >= end:
+            worker.request_stop(jid, "the night shift (time was up)")
+            asked = time.monotonic()
+        if asked and time.monotonic() - asked > GRACE:
+            return worker.give_up(jid, "time was up and the worker did not stop by itself")
+        time.sleep(POLL)
+
+
 def run_task(kind, args, task, day, stop_at=None):
     """Returns (ok, short result, link-or-None, details)."""
     if kind == "convert":
         return run_convert(stop_at or datetime.max)
+    if kind == "cards":
+        return run_cards()
     if kind == "ask":
         files = shlex.split(args)
         prompt = task
@@ -205,15 +241,12 @@ def run_task(kind, args, task, day, stop_at=None):
     allow_run = "run" in words
     wd = next(w for w in words if w != "run")
     jid = worker.new_job(task, wd, [], allow_run, 60, origin="night")
-    while True:
-        time.sleep(10)
-        job = json.loads((worker.JOBS / jid / "job.json").read_text())
-        if job["status"] in ("done", "failed"):
-            break
+    job = wait_for(jid, min(stop_at or datetime.max, datetime.now() + timedelta(minutes=NIGHT["work_minutes"])))
     report = (worker.JOBS / jid / "result.md").read_text(encoding="utf-8").strip()
     diff = subprocess.run(["git", "-C", str(Path(wd).expanduser()), "status", "--short"],
                           capture_output=True, text=True).stdout.strip()
-    return job["status"] == "done", f"job {jid}, {job.get('steps', 0)} steps", None, \
+    why = job.get("unfinished")
+    return job["status"] == "done" and not why, f"job {jid}, {job.get('steps', 0)} steps" + (f": {why}" if why else ""), None, \
         f"{report}\n\nChanged files (review with `git diff` before keeping):\n```\n{diff or '(none)'}\n```"
 
 
@@ -255,26 +288,35 @@ def convert_task(day):
         if not convert.cc.OPTIONS["auto_night"]:
             return []
         n = len(convert.fresh_entries()) + len(convert.queue())
-        if convert.cc.budget_left("web_checks"):       # open facts of drafts that still wait
+        if convert.cc.OPTIONS["fact_checker"] != "claude" or convert.cc.budget_left("web_checks"):       # open facts that still wait
             n += len(convert.rechecks())
     except Exception:  # the converter must never stop the night shift
         return []
     return [f"- [ ] convert :: (auto convert {day:%b %d}) {n} new or unfinished item(s) in 00_Inbox/convert"] if n else []
 
 
+def cards_task(day):
+    try:
+        import memory
+        n = len(memory.unchecked(memory.load(CFG)))
+    except Exception:  # the cards must never stop the night shift
+        return []
+    return [f"- [ ] cards :: (auto cards {day:%b %d}) check {n} new answer(s)"] if n else []
+
+
 def auto_tasks(day):
-    """Lines to add automatically for the morning `day`: waiting notes, and practice for tomorrow's plan."""
-    return convert_task(day) + practice_task(day)
+    """Lines to add automatically for the morning `day`: waiting notes, new cards, and practice for tomorrow's plan."""
+    return convert_task(day) + cards_task(day) + practice_task(day)
 
 
 def practice_task(day):
     if not NIGHT["auto_practice"]:
         return []
-    asic = aglow.read_asic_today(CFG, day)
-    if not asic or re.match(r"(Rest|Off)\b", asic["do"]):
+    main = aglow.read_main_today(CFG, day)
+    if not main or re.match(r"(Rest|Off)\b", main["do"]):
         return []
-    return [f"- [ ] ask :: (auto {day:%b %d}) Practice for tomorrow's ASIC block. The plan says: \"{asic['do']}\" "
-            f"Done when: \"{asic['check']}\". Write 10 practice questions that prepare a 16-year-old beginner for "
+    return [f"- [ ] ask :: (auto {day:%b %d}) Practice for tomorrow's main block. The plan says: \"{main['do']}\" "
+            f"Done when: \"{main['check']}\". Write 10 practice questions that prepare a beginner for "
             "exactly this material: 4 concept checks, 4 apply/trace problems (e.g. trace a circuit or timing "
             "diagram step by step), 2 harder ones. Put ALL answers with short explanations in a separate "
             "'## Answers' section at the end, so the questions can be tried first. No internet links."]

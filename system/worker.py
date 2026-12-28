@@ -14,8 +14,10 @@ by calling `finish` with a report, or when it runs out of steps.
 import argparse
 import fcntl
 import json
+import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -24,9 +26,10 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import place  # noqa: E402
 import qwen  # noqa: E402  (server management + privacy list)
 
-JOBS = Path.home() / "Aglow/jobs"
+JOBS = place.DATA / "jobs"
 LOCK = qwen.STATE / "worker.lock"
 OUT_LIMIT = 8000          # chars of tool output shown to the model per call
 CONTEXT_BUDGET = 160_000  # chars of conversation before old tool outputs get trimmed
@@ -61,7 +64,8 @@ TOOLS = [
          "path": {"type": "string"}, "old": {"type": "string"}, "new": {"type": "string"}},
          "required": ["path", "old", "new"]}},
     {"name": "run", "description": "Run a shell command in the work folder (sandboxed, no network, "
-                                   f"{CMD_TIMEOUT}s timeout). Returns exit code and output.",
+                                   f"{CMD_TIMEOUT}s timeout). Returns exit code and output. "
+                                   "In a pipe, the exit code is that of the part that failed.",
      "parameters": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}},
     {"name": "finish", "description": "End the job with your final report.",
      "parameters": {"type": "object", "properties": {"report": {"type": "string"}}, "required": ["report"]}},
@@ -101,7 +105,8 @@ def sandbox_cmd(command, job):
             "--ro-bind-try", str(Path.home() / ".cache/uv"), str(Path.home() / ".cache/uv")]
     for d in job["read_dirs"]:
         args += ["--ro-bind", d, d]
-    args += ["--bind", wd, wd, "--chdir", wd, "bash", "-lc", command]
+    # pipefail: `python3 -m unittest | tail` must fail when the tests fail (else every check looks passed)
+    args += ["--bind", wd, wd, "--chdir", wd, "bash", "-o", "pipefail", "-lc", command]
     return args
 
 
@@ -181,7 +186,9 @@ def set_status(job_dir, **kw):
     path = job_dir / "job.json"
     job = json.loads(path.read_text())
     job.update(kw)
-    path.write_text(json.dumps(job, indent=2))
+    new = job_dir / "job.json.new"      # in one move: the night shift and the TUI never read a half-written file
+    new.write_text(json.dumps(job, indent=2))
+    new.replace(path)
     return job
 
 
@@ -257,8 +264,10 @@ def agent_loop(job, job_dir, stats):
     holds, think = 0, True
     for step in range(1, job["max_steps"] + 1):
         if (job_dir / "stop").exists():
-            log(job_dir, {"step": step, "say": "[stopped by user]"})
-            return "Stopped by the user before finishing. Check the work folder for partial changes."
+            who = (job_dir / "stop").read_text(encoding="utf-8").strip() or "the user"
+            log(job_dir, {"step": step, "say": f"[stopped by {who}]"})
+            set_status(job_dir, unfinished=f"stopped by {who}")
+            return f"Stopped by {who} before finishing. Check the work folder for partial changes."
         inbox = job_dir / "messages.jsonl"  # messages sent from the TUI while the job runs
         if inbox.exists():
             new = inbox.read_text(encoding="utf-8").splitlines()[seen_msgs:]
@@ -367,10 +376,34 @@ def new_job(task, workdir, read_dirs=(), allow_run=False, max_steps=40, origin="
                               capture_output=True, text=True).stdout.strip()
         job["git_head_at_start"] = head or None
     (job_dir / "job.json").write_text(json.dumps(job, indent=2))
-    subprocess.Popen([sys.executable, "-I", __file__, "run", job_id], start_new_session=True,
-                     stdin=subprocess.DEVNULL, stdout=(job_dir / "worker.log").open("w"),
-                     stderr=subprocess.STDOUT)
+    proc = subprocess.Popen([sys.executable, "-I", __file__, "run", job_id], start_new_session=True,
+                            stdin=subprocess.DEVNULL, stdout=(job_dir / "worker.log").open("w"),
+                            stderr=subprocess.STDOUT)
+    (job_dir / "pid").write_text(str(proc.pid))
     return job_id
+
+
+def process(job_id):
+    """The pid of the job's process while it runs, else None (a killed one has an empty command line)."""
+    try:
+        pid = int((JOBS / job_id / "pid").read_text())
+        return pid if job_id.encode() in Path(f"/proc/{pid}/cmdline").read_bytes() else None
+    except (OSError, ValueError):
+        return None
+
+
+def give_up(job_id, why):
+    """End a job from outside: end its process if it still runs, and leave a report, so that it never stays "running"."""
+    job_dir = JOBS / job_id
+    if pid := process(job_id):
+        os.killpg(pid, signal.SIGKILL)          # it has its own group; a sandboxed command ends with it
+    job = json.loads((job_dir / "job.json").read_text())
+    left = (review_summary({**job, "allow_run": False}, {"changed": [], "last_run": None})
+            if job.get("git_head_at_start") else "Check the work folder for partial changes.")
+    (job_dir / "result.md").write_text(f"No report from the worker: {why}. Nothing below is verified.\n\n{left}\n",
+                                       encoding="utf-8")
+    return set_status(job_dir, status="failed", unfinished=why,
+                      finished=datetime.now().isoformat(timespec="seconds"))
 
 
 def send_message(job_id, text, sender="you"):
@@ -379,8 +412,8 @@ def send_message(job_id, text, sender="you"):
                             "from": sender}) + "\n")
 
 
-def request_stop(job_id):
-    (JOBS / job_id / "stop").touch()
+def request_stop(job_id, who="the user"):
+    (JOBS / job_id / "stop").write_text(who, encoding="utf-8")
 
 
 def transcript(job_id, tail=30):

@@ -16,19 +16,19 @@ SYSTEM = Path(__file__).resolve().parent / "system"
 
 
 def build(home, today=None):
-    """Write the invented vault and plan files under home/Aglow."""
+    """Write the invented vault and plan files under home/aglow-notes."""
     today = today or date.today()
 
     def day(n):
         return (today + timedelta(days=n)).strftime("%b %d")
 
     def write(path, text):
-        p = home / "Aglow" / path
+        p = home / "aglow-notes" / path
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
 
     for folder in ("00_Inbox", "01_Daily", "02_Areas", "03_Knowledge", "04_Sources", "05_Reviews", "99_System"):
-        (home / "Aglow/vault" / folder).mkdir(parents=True, exist_ok=True)
+        (home / "aglow-notes/vault" / folder).mkdir(parents=True, exist_ok=True)
 
     write("plans/Timeline.md", "# Timeline\n\n## Master Deadline List\n\n| Date | Type | Milestone | Tier |\n|---|---|---|---|\n"
           f"| {day(3)} | club | Robot arm: first test | B |\n"
@@ -78,6 +78,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="aglow-demo-") as tmp:
         home = build(Path(tmp))
         os.environ["HOME"] = str(home)          # every path in Aglow starts at the home folder
+        for name in ("AGLOW_HOME", "AGLOW_CONFIG", "AGLOW_STATE", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+            os.environ.pop(name, None)          # nothing may point to your real files
         os.environ["AGLOW_TUI_CONFIG"] = str(home / "tui.json")
         os.chdir(home)
         sys.path.insert(0, str(SYSTEM))

@@ -14,6 +14,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aglow  # noqa: E402
+import memory  # noqa: E402
+import work  # noqa: E402
 import night  # noqa: E402
 import qwen  # noqa: E402
 
@@ -23,7 +25,7 @@ Check = namedtuple("Check", "level name detail")
 
 VAULT_FOLDERS = ["00_Inbox", "01_Daily", "02_Areas", "03_Knowledge", "04_Sources", "05_Reviews", "99_System"]
 PROGRAMS = ["llama-server", "bwrap", "fuzzel", "notify-send", "kitty", "git"]
-TUI_KEYS = ["plates", "schedule", "shortcuts"]
+TUI_KEYS = ["schedule", "shortcuts"]     # "dashboard" may be missing: then the standard layout is shown
 
 
 # ---------- individual checks (each may raise; run_checks turns that into a fail) ----------
@@ -71,7 +73,7 @@ def check_qwen_server():
 
 
 def check_tui_config():
-    path = ROOT / "tui.json"
+    path = aglow.tui_file()
     if not path.exists():
         return [Check("warn", "tui config", f"missing: {path}")]
     try:
@@ -91,6 +93,24 @@ def check_night():
     return checks
 
 
+def check_work(cfg):
+    log = work.read_log(cfg)
+    if log.bad:
+        return [Check("warn", "work log", f"{log.bad} unreadable line(s) in {work.log_path(cfg)}; the others are used")]
+    return [Check("ok", "work log", f"{len(log.entries)} blocks" + (f", running: {log.running.label}" if log.running else ""))]
+
+
+def check_memory(cfg):
+    p = memory.plan(cfg)
+    checks = [Check("ok", "memory", f"{sum(c.kind != 'problem' for c in p.all)} cards, {sum(c.kind == 'problem' for c in p.all)} redo problems, "
+                                    f"now: {p.words or 'nothing due'}")]
+    if p.bad_lines:
+        checks.append(Check("warn", "memory log", f"{p.bad_lines} unreadable line(s) in {memory.log_path(cfg)}; the others are used"))
+    if p.all and not (memory.UNITS / "aglow-tui-memory.timer").exists():
+        checks.append(Check("warn", "memory reminder", "off (aglow review timer on)"))
+    return checks
+
+
 # ---------- runner ----------
 
 def run_checks(cfg):
@@ -102,7 +122,8 @@ def run_checks(cfg):
                      ("programs", check_programs),
                      ("qwen server", check_qwen_server),
                      ("tui config", check_tui_config),
-                     ("night shift", check_night)]:
+                     ("night shift", check_night),
+                     ("memory", lambda: check_memory(cfg)), ("work log", lambda: check_work(cfg))]:
         try:
             checks.extend(fn())
         except Exception as e:  # one broken part must not hide the others

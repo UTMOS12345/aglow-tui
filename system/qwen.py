@@ -18,16 +18,18 @@ import signal
 import subprocess
 import sys
 import time
-import tomllib
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import place  # noqa: E402
 
 HOME = Path.home()
 MODEL = HOME / "models/Qwen4-35B-A3B-UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"
 PORT = 8091
 BASE = f"http://127.0.0.1:{PORT}"
-STATE = HOME / ".cache/aglow"
+STATE = place.STATE
 LOG, PIDFILE = STATE / "qwen-server.log", STATE / "qwen-server.pid"
 VISION_NAME = "mmproj-F16.gguf"     # the image part of the model (same Hugging Face repo, 0.9 GB): with it Qwen can read pictures
 SERVER_CMD = ["llama-server", "-m", str(MODEL), "-ngl", "99", "-ncmoe", "36", "-fa", "on",
@@ -41,9 +43,8 @@ IDLE_MIN = 15  # the watchdog stops the server after this many idle minutes (fre
 MAX_FILE_CHARS = 200_000  # ~50k tokens; the context is 64k
 # These never go through a tool whose output reaches Claude.
 # Add your own folders under [private] in config.toml.
-with open(Path(__file__).resolve().parent / "config.toml", "rb") as _f:
-    PRIVATE = [HOME / "Aglow/vault/06_Private"] + [
-        Path(p).expanduser() for p in tomllib.load(_f).get("private", {}).get("folders", [])]
+_S = place.settings()
+PRIVATE = [place.expand(_S["paths"]["vault"]) / "06_Private", *(place.expand(p) for p in _S.get("private", {}).get("folders", []))]
 
 
 # ---------- server management ----------
@@ -57,10 +58,11 @@ def healthy():
 
 
 def server_pid():
+    """The pid of our running server, or None. Its command line is checked, because the number alone proves nothing:
+    a crashed server keeps it as a zombie (empty command line), and after a reboot another program can have it."""
     try:
         pid = int(PIDFILE.read_text())
-        os.kill(pid, 0)
-        return pid
+        return pid if b"llama-server" in Path(f"/proc/{pid}/cmdline").read_bytes() else None
     except (OSError, ValueError):
         return None
 
@@ -190,8 +192,52 @@ def savings(days=7):
 LAST_USAGE = {}
 
 
+def ask_server(path):
+    with urllib.request.urlopen(BASE + path, timeout=5) as r:
+        return json.load(r)
+
+
+def can_see():
+    """Was the running server started with the image part?"""
+    try:
+        return bool((ask_server("/props").get("modalities") or {}).get("vision"))
+    except (OSError, ValueError):
+        return False
+
+
+def busy():
+    try:
+        return worker_busy() or any(s.get("is_processing") for s in ask_server("/slots"))
+    except (OSError, ValueError):
+        return False
+
+
+def open_eyes(wait=600):
+    """A server that was started before the image part was there reads only text: start it again, but never in the
+    middle of someone's answer."""
+    start()
+    if can_see():
+        return
+    if not vision_file():
+        raise RuntimeError(f"Qwen cannot see pictures: {VISION_NAME} is missing beside the model")
+    with open(STATE / "eyes.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        t0 = time.time()
+        while not can_see():
+            if not busy():
+                stop()
+                start()
+                if not can_see():
+                    raise RuntimeError(f"Qwen started without its image part; see {LOG}")
+            elif time.time() - t0 > wait:
+                raise RuntimeError("Qwen is busy with something else")
+            else:
+                time.sleep(3)
+
+
 def see(prompt, pictures, max_tokens=4096, temperature=0.1):
     """Ask about pictures (base64 JPEG)."""
+    open_eyes()
     return chat(prompt, max_tokens=max_tokens, think=False, temperature=temperature, pictures=pictures)
 
 
@@ -389,7 +435,7 @@ def _call_tool(name, args):
             return "queued: " + night.add(args["line"])
         auto = night.auto_tasks(night.morning_date())
         return (night.status() + "\nQueue:\n" + ("\n".join(night.pending()) or "(empty)") +
-                (f"\nAuto at start: {len(auto)} practice task(s) for tomorrow's ASIC block" if auto else ""))
+                (f"\nAuto at start: {len(auto)} practice task(s) for tomorrow's main block" if auto else ""))
     if name.startswith("qwen_worker_"):
         sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I drops the script dir
         import worker

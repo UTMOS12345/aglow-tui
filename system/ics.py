@@ -65,7 +65,7 @@ def build_ics(deadlines, stamp):
                  f"DTSTART;VALUE=DATE:{d.start.strftime('%Y%m%d')}",
                  f"DTEND;VALUE=DATE:{(d.end + timedelta(days=1)).strftime('%Y%m%d')}",
                  f"SUMMARY:{escape(d.milestone)}",
-                 "DESCRIPTION:From MIT_Goals_Timeline.md §1 (Aglow). Edit the timeline\\, not this event.",
+                 "DESCRIPTION:From the Aglow timeline. Edit the timeline\\, not this event.",
                  "TRANSP:TRANSPARENT"]  # shows as free: never blocks the routine
         if d.star:
             event += ["BEGIN:VALARM",

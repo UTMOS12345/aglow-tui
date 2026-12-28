@@ -6,7 +6,7 @@
     aglow convert bench --show           the last results again
     aglow convert bench --reader local   how well a page reader copies pages whose correct text is known (see conv_readers.py)
 
-A sample is a folder in system/samples/ (made by Claude) or ~/Aglow/samples/ (his own): input files + expected.json.
+A sample is a folder in system/samples/ (made by Claude) or samples/ in your notes folder (your own): input files + expected.json.
 Without expected.json only the general checks run: it is read, written, keeps the numbers, and has no format errors.
 expected.json: type, notes [min, max], titles [patterns], keep ["a|b" = one of them], absent, find [patterns], order [patterns],
 dates (2026-10-12), rows (table rows with numbers), warn [words in the warnings], disputed / not_disputed [patterns], together [[...]], reader, min_chars
@@ -27,7 +27,7 @@ import conv_layout        # noqa: E402
 import conv_types         # noqa: E402
 import conv_write         # noqa: E402
 
-OURS, HIS = Path(__file__).resolve().parent / "samples", cc.HOME / "Aglow" / "samples"
+OURS, HIS = Path(__file__).resolve().parent / "samples", cc.aglow.place.DATA / "samples"
 AT_ONCE = 2
 
 

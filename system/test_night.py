@@ -4,9 +4,13 @@ Every test patches night.QUEUE (and night.STATE where relevant) to a temp folder
 so the real queue and state files are never touched.
 """
 
+import json
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -27,6 +31,10 @@ class NightTest(unittest.TestCase):
             self.addCleanup(p.stop)
         # Files that really wait in the note converter's drop folder must not change these tests.
         self.convert_task = night.convert_task
+        self.cards_task = night.cards_task
+        q = mock.patch.object(night, "cards_task", return_value=[])      # never his real cards
+        q.start()
+        self.addCleanup(q.stop)
         p = mock.patch.object(night, "convert_task", return_value=[])
         p.start()
         self.addCleanup(p.stop)
@@ -48,6 +56,20 @@ class NightTest(unittest.TestCase):
         self.assertIsNotNone(m)
         self.assertEqual(m.groups(), ("work", "/x run", "task"))
 
+    def test_cards_task(self):
+        import memory
+        day, card = date(2026, 12, 29), memory.Card("Why is it so?", "Physics cards", Path("x"), body="because")
+        with mock.patch.object(memory, "load", return_value=[card]), mock.patch.object(memory, "read_checks", return_value={}):
+            line = self.cards_task(day)[0]
+            self.assertEqual(night.TASK.match(line)[1], "cards")
+            self.assertIsNone(night.check("cards", ""))
+            with mock.patch.object(memory, "check", return_value=[(card, {"verdict": "look again", "hint": "the sign"})]):
+                ok, short, _, details = night.run_task("cards", "", "x", day)
+            self.assertEqual((ok, short), (True, "1 answers checked, look again at 1"))
+            self.assertIn("the sign", details)
+        with mock.patch.object(memory, "load", side_effect=OSError):
+            self.assertEqual(self.cards_task(day), [])
+
     def test_convert_task(self):
         self.assertEqual(night.TASK.match("- [ ] convert :: the drop folder").groups(), ("convert", "", "the drop folder"))
         self.assertIsNone(night.check("convert", ""))
@@ -64,8 +86,8 @@ class NightTest(unittest.TestCase):
             with mock.patch.object(convert, "drop_entries", return_value=[]):
                 self.assertEqual(self.convert_task(day), [])
                 with mock.patch.object(convert, "rechecks", return_value=[1]):      # a draft with open facts
-                    for left, lines in ((0, 0), (20, 1)):
-                        with mock.patch.object(convert.cc, "budget_left", return_value=left):
+                    for left, who, lines in ((0, "claude", 0), (20, "claude", 1), (0, "qwen", 1)):      # the local model has no limit
+                        with mock.patch.object(convert.cc, "budget_left", return_value=left), mock.patch.dict(convert.cc.OPTIONS, {"fact_checker": who}):
                             self.assertEqual(len(self.convert_task(day)), lines)
             with mock.patch.object(convert, "drop_entries", side_effect=OSError):
                 self.assertEqual(self.convert_task(day), [])
@@ -156,11 +178,11 @@ class NightTest(unittest.TestCase):
 
     # ---------- 6. auto_tasks ----------
 
-    def _auto(self, asic):
-        with mock.patch.object(night.aglow, "read_asic_today", return_value=asic):
+    def _auto(self, main):
+        with mock.patch.object(night.aglow, "read_main_today", return_value=main):
             return night.auto_tasks(date(2026, 12, 24))
 
-    def test_auto_tasks_with_asic_plan(self):
+    def test_auto_tasks_with_main_plan(self):
         lines = self._auto({"hours": "3", "do": "Ben Eater videos", "check": "M0 done"})
         self.assertEqual(len(lines), 1)
         self.assertIn("(auto ", lines[0])
@@ -180,14 +202,83 @@ class NightTest(unittest.TestCase):
 
     def test_add_auto_no_duplicate(self):
         day = date(2026, 12, 24)
-        asic = {"hours": "3", "do": "Ben Eater videos", "check": "M0 done"}
-        with mock.patch.object(night.aglow, "read_asic_today", return_value=asic):
+        main = {"hours": "3", "do": "Ben Eater videos", "check": "M0 done"}
+        with mock.patch.object(night.aglow, "read_main_today", return_value=main):
             first = night.add_auto(day)
             second = night.add_auto(day)
         self.assertEqual(len(first), 1)
         self.assertEqual(second, [])
         text = self.queue.read_text(encoding="utf-8")
         self.assertEqual(text.count("(auto "), 1)
+
+
+class WorkTaskTest(unittest.TestCase):
+    """A coding task must end by itself: worker finished, worker died, or time up. The worker is a small fake process."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo, jobs = Path(tmp.name) / "repo", Path(tmp.name) / "jobs"
+        for cmd in (["init", "-q", str(self.repo)], ["-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@t",
+                                                     "commit", "-q", "--allow-empty", "-m", "start"]):
+            subprocess.run(["git", *cmd], check=True, capture_output=True)
+        for target, name, new in ((night.worker, "JOBS", jobs), (night, "POLL", 0.02), (night, "GRACE", 0.2)):
+            p = mock.patch.object(target, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_task(self, code, until=None):
+        """Run a work task whose worker process runs `code` (d = the job folder, end() = report as the real worker does)."""
+        head = ("import json, sys, time, pathlib\nd = pathlib.Path(sys.argv[1])\n"
+                "def end(**kw):\n    (d / 'result.md').write_text('the report')\n"
+                "    j = json.loads((d / 'job.json').read_text()); j.update(status='done', steps=3, **kw)\n"
+                "    (d / 'job.json').write_text(json.dumps(j))\n")
+        popen = subprocess.Popen
+
+        def start(cmd, **kw):
+            if "-I" not in cmd:             # git, not the worker
+                return popen(cmd, **kw)
+            self.process = popen([sys.executable, "-c", head + code, str(night.worker.JOBS / cmd[-1])], **kw)
+            self.addCleanup(lambda: (self.process.kill(), self.process.wait()))
+            return self.process
+        with mock.patch.object(night.worker.subprocess, "Popen", start):
+            t0 = time.time()
+            out = night.run_task("work", f"{self.repo} run", "task", date(2026, 12, 26),
+                                 until or datetime.now() + timedelta(hours=1))
+        self.assertLess(time.time() - t0, 10)
+        self.job = json.loads(next(night.worker.JOBS.glob("*/job.json")).read_text())
+        return out
+
+    def test_a_finished_task_is_done(self):
+        ok, short, _, details = self.run_task("end()")
+        self.assertTrue(ok, short)
+        self.assertIn("the report", details)
+
+    def test_a_killed_worker_does_not_stop_the_night(self):
+        ok, short, _, details = self.run_task("import os; (d / '../../repo/half.py').write_text('x'); os.kill(os.getpid(), 9)")
+        self.assertFalse(ok)
+        self.assertIn("died", short)
+        self.assertIn("half.py", details)               # what it left behind is in the report
+        self.assertEqual(self.job["status"], "failed")  # and the dashboard does not show it as running
+
+    def test_time_up_asks_the_worker_to_stop(self):
+        ok, short, _, _ = self.run_task("while not (d / 'stop').exists(): time.sleep(0.01)\nend(unfinished='time was up')",
+                                        until=datetime.now())
+        self.assertFalse(ok)                            # it stopped properly, but the task is not done
+        self.assertIn("time was up", short)
+
+    def test_time_up_ends_a_worker_that_hangs(self):
+        ok, short, _, _ = self.run_task("time.sleep(60)", until=datetime.now())
+        self.assertFalse(ok)
+        self.assertIn("time was up", short)
+        self.assertIsNotNone(self.process.wait(timeout=5))
+        self.assertEqual(self.job["status"], "failed")
+
+    def test_one_task_cannot_use_the_whole_night(self):
+        with mock.patch.dict(night.NIGHT, {"work_minutes": 0}):
+            ok, short, _, _ = self.run_task("time.sleep(60)")
+        self.assertFalse(ok)
+        self.assertIn("time was up", short)
 
 
 class AnswerAndReportTest(unittest.TestCase):

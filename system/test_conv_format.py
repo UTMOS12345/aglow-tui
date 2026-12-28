@@ -108,6 +108,11 @@ class FixTests(unittest.TestCase):
             self.assertEqual(errors(money), [], money)
         self.assertEqual(inline_maths("$5 and $x$")[0], [(7, 10)])
 
+    def test_a_sign_takes_its_number_into_the_formula(self):
+        for bad, good in ((r"Ruler ($\pm$1 mm)", r"Ruler ($\pm 1$ mm)"), (r"$\pm$0.2 s and $\approx$ 5 m, $x$", r"$\pm 0.2$ s and $\approx$ 5 m, $x$"),
+                          (r"$x$ is $\pm 1$ mm", r"$x$ is $\pm 1$ mm"), (r"`$\pm$1`", r"`$\pm$1`"), ("it costs $5 and $10", "it costs $5 and $10")):
+            self.assertEqual(fix(bad).strip(), good)
+
     def test_unclosed_maths_is_reported_not_rewritten(self):
         src = "## A\n\ntext $$x=1\n\nmore $ y $\n"
         self.assertEqual(fix(src), src)

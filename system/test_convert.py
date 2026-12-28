@@ -69,10 +69,11 @@ class Base(unittest.TestCase):
                  "conv_export": module("conv_export", export=self.fake_export)}
         paths = {"VAULT": self.vault, "DROP": self.drop, "STAGING": self.vault / "00_Inbox/converted",
                  "ATTACH": self.vault / "99_System/Attachments", "ORIGINALS": self.vault / "99_System/Attachments/originals",
-                 "STATE": root / "state", "PHYSICS_VAULT": self.pv}
+                 "STATE": root / "state", "PUBLIC_VAULT": self.pv}
         self.patches = [mock.patch.dict(sys.modules, fakes), mock.patch.object(conv_write, "write_job", fake_job),
                         mock.patch.object(convert, "settled", lambda e, quiet=5: True)]
         self.patches += [mock.patch.object(cc, k, v) for k, v in paths.items()]
+        self.patches.append(mock.patch.dict(cc.OPTIONS, {"fact_checker": "claude"}))      # the local one: test_conv_facts.py
         self.patches.append(mock.patch("conv_book.make", self.fake_book))      # the real one is in test_conv_book.py
         for p in self.patches:
             p.start()
@@ -158,6 +159,33 @@ class JobTests(Base):
         self.assertEqual(note["open"], [])
         self.assertIn("not in the draft any more: claim 3", " ".join(note["warnings"]))
         self.assertEqual(convert.rechecks(), [])
+
+    def test_open_facts_with_the_local_model_have_no_limit(self):
+        import conv_facts
+        with self.open_facts(0, {}):
+            job = self.run_drop()[0]
+        seen = []
+
+        def settle(claims, md, steps=False, **k):
+            seen.append([c["id"] for c in claims])
+            for c in claims:
+                c.setdefault("kind", {"c1": "general", "c2": "step", "c3": "given"}[c["id"]])
+                if c["kind"] != "step" or steps:
+                    c["asked"] = True
+            return {c["id"]: {"status": "ok", "method": "derived" if c["id"] == "c2" else "web", "source": "Worked out again", "note": "twice"}
+                    for c in claims if c["id"] == "c1" or c["id"] == "c2" and steps}
+        quiet = {"log": lambda s: None}
+        with self.open_facts(0, {}), mock.patch.dict(cc.OPTIONS, {"fact_checker": "qwen"}), mock.patch.object(conv_facts, "settle_open", settle):
+            convert.recheck(**quiet)
+            note = convert.load(job["id"])["notes"][0]
+            self.assertEqual([(c["id"], c["kind"]) for c in note["open"]], [("c2", "step")])
+            self.assertIn("1 open facts wait for Qwen (no limit), 1 of them steps for the night", convert.status())
+            convert.recheck(**quiet)                                       # by day nobody works out steps
+            self.assertEqual(seen, [["c1", "c2", "c3"]])
+            convert.recheck(steps=True, **quiet)
+        note = convert.load(job["id"])["notes"][0]
+        self.assertEqual((note["open"], note["checked"]), ([], "3 claims: 2 checked, 0 disputed, 1 not settled"))
+        self.assertIn("Field[^c2]", (cc.STAGING / job["id"] / "Plates.md").read_text())
 
     def test_web_against_the_maths_check_stays_open(self):
         with self.open_facts(0, {}):
@@ -252,7 +280,7 @@ class JobTests(Base):
         self.assertEqual((convert.staged(), convert.load(job["id"])["status"]), ([], "filed"))
         self.assertTrue((cc.ORIGINALS / job["id"]).is_dir())
 
-    def test_a_filed_notebook_is_copied_to_the_physics_vault(self):
+    def test_a_filed_notebook_is_copied_to_the_public_vault(self):
         def make(title, notes, out, assets, overview="", facts=""):
             for end in ("pdf", "tex"):
                 (Path(out) / f"{title}.{end}").write_text(end)
@@ -480,7 +508,7 @@ class JobTests(Base):
     def test_embedded_pictures_come_along_and_are_not_pages(self):
         cc.ATTACH.mkdir(parents=True)
         (cc.ATTACH / "vault.png").write_bytes(b"from the vault")
-        (self.pv / "attachments/public.png").write_bytes(b"from the physics vault")
+        (self.pv / "attachments/public.png").write_bytes(b"from the public vault")
         (self.vault / "06_Private").mkdir()
         (self.vault / "06_Private/x.png").write_bytes(b"secret")
         group = self.drop / "lab"
@@ -580,7 +608,8 @@ class JobTests(Base):
         def reader(images, folder):
             asked.append(len(images))
             return [{**im, "text": "read", "confidence": "high", "uncertain": [], "figures": []} for im in images]
-        with mock.patch.object(sys.modules["conv_read"], "read_pages_claude", reader):
+        with mock.patch.object(sys.modules["conv_read"], "read_pages_claude", reader), \
+                mock.patch("qwen.vision_file", return_value=None):      # the same with or without the image part installed
             for source in ("x", "y"):
                 out = convert.cached_reader(where)([{"source": source, "page": 1, "image": "pages/a.jpg"}], where)
                 self.assertEqual((out[0]["text"], out[0]["source"]), ("read", source))

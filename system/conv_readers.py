@@ -2,10 +2,13 @@
 """Note converter: who reads a photographed page? (typed scans are read by tesseract before this, see conv_read.py)
 
 reader in [convert] of config.toml:
-    auto     the local model reads every page twice; what it is sure of is taken, only hard pages go to Claude
+    auto     printed pages: the local model, twice; what it is not sure of goes to Claude. Handwriting: always Claude
     claude   Claude reads every page (15 per night)
     local    only the local model, nothing leaves the laptop
 Without the local model's image file (mmproj-*.gguf beside the model, see qwen.vision_file) "auto" is the same as "claude".
+
+Measured on 6 pages of his notebook (Dec 26): the local model gets 35 % of handwritten formulas right, and it can be wrong in the same
+way twice (the potential energy Π became the tension T), so two equal readings prove nothing for handwriting.
 
 A new reader = one function (images, folder) -> pages like conv_read.read_pages_claude, plus one line in READERS.
 bench() measures a reader on pages whose text is known.
@@ -27,7 +30,8 @@ import qwen               # noqa: E402
 
 LONG_SIDE = 1600        # pixels of the picture for the local model
 AGREE = 0.90            # two readings must be this much alike
-LOCAL_NOTE = "read by the local model only, because tonight's Claude pages are used up: compare it with the page"
+HAND = """Look at this picture of a page. Is any of its text or formulas written by hand (pen, pencil, stylus, chalk)?
+Answer with one word: HANDWRITTEN or PRINTED (typed, a book page, a slide, a screenshot)."""
 
 
 # ---------- how sure is a reading ----------
@@ -80,9 +84,18 @@ def pick(first, second):
 
 # ---------- the local model ----------
 
-def small(path):
-    """The picture as base64 JPEG, upright by its camera data and not too large."""
-    r = subprocess.run(["magick", f"{path}[0]", "-auto-orient", "-resize", f"{LONG_SIDE}x{LONG_SIDE}>", "-quality", "90", "jpg:-"],
+def by_hand(path, see=None):
+    """Is this page handwritten? In doubt yes: then Claude reads it."""
+    try:
+        text, _ = (see or qwen.see)(HAND, [small(path, 896)], max_tokens=12, temperature=0.0)
+    except Exception:
+        return True
+    return "PRINTED" not in text.upper() or "HANDWRITTEN" in text.upper()
+
+
+def small(path, side=LONG_SIDE):
+    """The picture as base64 JPEG, upright by its camera data. A small one is enlarged: the model reads small writing badly."""
+    r = subprocess.run(["magick", f"{path}[0]", "-auto-orient", "-filter", "Lanczos", "-resize", f"{side}x{side}", "-quality", "90", "jpg:-"],
                        capture_output=True, timeout=60, check=True)
     return base64.b64encode(r.stdout).decode()
 
@@ -106,8 +119,8 @@ def read_local(images, folder, see=None):
                     readings.append(page)
             except Exception as e:                  # one page never stops the others
                 error = f"{type(e).__name__}: {e}"
-            if not readings:
-                break
+            if not readings or doubts(readings[0]):
+                break                               # no second reading for a page that goes to Claude anyway
         if not readings:
             out.append({**im, "text": None, "error": error or "the local model gave no usable answer", "why": ["not read"]})
             continue
@@ -117,24 +130,15 @@ def read_local(images, folder, see=None):
     return out
 
 
-def read_auto(images, folder, local=None, claude=None, left=None, log=lambda s: None):
-    """Sure pages from the local model, hard pages from Claude. When tonight's Claude pages are used up, a hard page
-    keeps the local reading with low confidence and a note, so a big notebook is never stuck."""
+def read_auto(images, folder, local=None, claude=None, hand=None):
+    """Clear printed pages from the local model, handwriting and everything else from Claude. A page that Claude cannot read
+    tonight (15 pages per night) waits for the next night: a doubtful reading is never used instead."""
     import conv_read
-    mine = (local or read_local)(images, folder)
-    hard = [im for im, p in zip(images, mine) if p.get("why")]
-    log(f"local reader: {len(images) - len(hard)} of {len(images)} pages are clear, {len(hard)} go to Claude")
-    better = {p["image"]: p for p in (claude or conv_read.read_pages_claude)(hard, folder)} if hard else {}
-    out = []
-    for p in mine:
-        c = better.get(p["image"])
-        if c and c.get("text") is not None:
-            out.append(c)
-        elif p.get("why") and p.get("text") is not None:
-            out.append({**p, "confidence": "low", "uncertain": ([LOCAL_NOTE] + list(p.get("uncertain") or []))[:20]})
-        else:
-            out.append(p if p.get("text") is not None or not c else c)
-    return out
+    printed = [im for im in images if not (hand or by_hand)(Path(folder) / Path(im["image"]).name)]
+    mine = {p["image"]: p for p in (local or read_local)(printed, folder) if not p.get("why") and p.get("text") is not None}
+    rest = [im for im in images if im["image"] not in mine]
+    better = {p["image"]: p for p in (claude or conv_read.read_pages_claude)(rest, folder)} if rest else {}
+    return [mine.get(im["image"]) or better.get(im["image"]) or {**im, "text": None, "error": "not read"} for im in images]
 
 
 READERS = {"local": read_local, "auto": read_auto}
@@ -150,7 +154,7 @@ def choose(name=None):
 def active():
     name = cc.OPTIONS.get("reader", "auto")
     if name == "claude" or qwen.vision_file():
-        return {"auto": "local model first, hard pages by Claude", "local": "only the local model"}.get(name, "Claude")
+        return {"auto": "Claude (handwriting), local model (printed pages)", "local": "only the local model"}.get(name, "Claude")
     return "Claude (the local model has no image file yet)"
 
 

@@ -3,8 +3,10 @@
 All tests use a temporary vault directory; load_config() is never called.
 """
 
+import os
 import re
 import tempfile
+import threading
 import unittest
 from datetime import date
 from pathlib import Path
@@ -66,7 +68,7 @@ start: 2026-12-28
 |---|---|
 | **Mon** | Read ch. 26 |
 | **Sat morning** | **Set:** 3 problems |
-| **Sat afternoon** | **IYPT #1.** *Get: a CD* |
+| **Sat afternoon** | **Contest #1.** *Get: a CD* |
 | **Done when** | you can derive Snell's law |
 
 #### Week 2 · 4 Jan – 10 Jan · Light as waves
@@ -91,7 +93,7 @@ start: 2026-12-28
     def test_saturday_has_both_parts(self):
         self.plan(self.PLAN)
         self.assertEqual(aglow.read_physics_today(self.cfg, date(2027, 1, 2))["do"],
-                         "morning: Set: 3 problems · afternoon: IYPT #1. Get: a CD")
+                         "morning: Set: 3 problems · afternoon: Contest #1. Get: a CD")
 
     def test_moving_start_shifts_the_weeks(self):
         self.plan(self.PLAN.replace("2026-12-28", "2027-01-04"))
@@ -322,6 +324,71 @@ class TestInboxCount(TempVaultMixin, unittest.TestCase):
         self.assertEqual(aglow.inbox_count(self.cfg), 2)
 
 
+# ---------- write_safe() ----------
+
+class TestWriteSafe(unittest.TestCase):
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.note = self.dir / "note.md"
+
+    def files(self):
+        return sorted(p.name for p in self.dir.iterdir())
+
+    def test_new_and_existing_file(self):
+        aglow.write_safe(self.note, "bir\n")
+        aglow.write_safe(self.note, "o‘zbek ✅\n")
+        self.assertEqual(self.note.read_text(encoding="utf-8"), "o‘zbek ✅\n")
+        self.assertEqual(self.files(), ["note.md"])
+
+    def test_crash_while_writing_keeps_the_old_note(self):
+        self.note.write_text("old text\n")
+        with mock.patch.object(aglow.os, "fsync", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                aglow.write_safe(self.note, "new text\n")
+        self.assertEqual(self.note.read_text(), "old text\n")
+        self.assertEqual(self.files(), ["note.md"])       # no temp file left behind
+
+    def test_permissions_and_links_are_kept(self):
+        self.note.write_text("old\n")
+        self.note.chmod(0o640)
+        link = self.dir / "link.md"
+        link.symlink_to(self.note)
+        aglow.write_safe(link, "new\n")
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(self.note.read_text(), "new\n")
+        self.assertEqual(self.note.stat().st_mode & 0o777, 0o640)
+
+    @unittest.skipIf(os.geteuid() == 0, "root may write everything")
+    def test_read_only_note_is_refused(self):
+        self.note.write_text("locked\n")
+        self.note.chmod(0o444)
+        with self.assertRaises(PermissionError):
+            aglow.write_safe(self.note, "new\n")
+        self.assertEqual(self.note.read_text(), "locked\n")
+
+    def test_writers_at_the_same_time_never_mix(self):
+        texts = [c * 200_000 for c in "abcd"]
+        errors = []
+
+        def write(text):
+            try:
+                for _ in range(5):
+                    aglow.write_safe(self.note, text)
+            except Exception as e:
+                errors.append(e)
+        threads = [threading.Thread(target=write, args=(t,)) for t in texts]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(errors, [])
+        self.assertIn(self.note.read_text(), texts)
+        self.assertEqual(self.files(), ["note.md"])
+
+
 # ---------- 9. append_log() ----------
 
 class TestAppendLog(TempVaultMixin, unittest.TestCase):
@@ -353,6 +420,15 @@ class TestAppendLog(TempVaultMixin, unittest.TestCase):
         self.assertIn("- second", text)
         self.assertEqual(text.count("- first"), 1)
         self.assertEqual(text.count("- second"), 1)
+
+    def test_crash_keeps_the_daily_note(self):
+        aglow.append_log(self.cfg, TODAY, "first")
+        path = self.vault / "01_Daily" / "2026-12-24.md"
+        before = path.read_text(encoding="utf-8")
+        with mock.patch.object(aglow.os, "fsync", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                aglow.append_log(self.cfg, TODAY, "second")
+        self.assertEqual(path.read_text(encoding="utf-8"), before)
 
     def test_reflection_section_kept(self):
         aglow.append_log(self.cfg, TODAY, "note")
@@ -392,22 +468,38 @@ class TestFocusAndWeek(TempVaultMixin, unittest.TestCase):
         self.note(TODAY)
         self.assertEqual(aglow.read_focus(self.cfg, TODAY), [])
         p = self.vault / "01_Daily" / f"{TODAY.isoformat()}.md"
-        p.write_text(aglow.replace_block(p.read_text(), "claude:focus", "1. ASIC\n2. HDLBits"))
-        self.assertEqual(aglow.read_focus(self.cfg, TODAY), ["1. ASIC", "2. HDLBits"])
+        p.write_text(aglow.replace_block(p.read_text(), "claude:focus", "1. Main\n2. HDLBits"))
+        self.assertEqual(aglow.read_focus(self.cfg, TODAY), ["1. Main", "2. HDLBits"])
 
     def test_log_lines_skip_placeholder(self):
         self.assertEqual(aglow.log_lines(aglow.DAILY_TEMPLATE.format(iso="x")), [])
-        self.assertEqual(aglow.log_lines("## Log\n- [x] 09:00 ASIC: a\n- note\n\n## Reflection\n- b"),
-                         ["[x] 09:00 ASIC: a", "note"])
+        self.assertEqual(aglow.log_lines("## Log\n- [x] 09:00 Main: a\n- note\n\n## Reflection\n- b"),
+                         ["[x] 09:00 Main: a", "note"])
+
+    def test_week_stats_a_block_ticked_twice_counts_once(self):
+        self.note(TODAY, log="- [x] 15:12 Main: a\n- [x] 15:15 Main: a\n<!-- aglow:log:start -->\n- [x] 18:00–19:00 **CS** (1h)\n<!-- aglow:log:end -->")
+        conf = {"schedule": [], "days": {TODAY.isoformat(): [{"start": "13:20", "end": "14:50", "label": "Main"}]}}
+        day = aglow.week_stats(self.cfg, date(2026, 12, 21), conf)[3]
+        self.assertEqual((day["blocks"], day["main_h"], day["logs"]), (["Main"], 1.5, 3))
+
+    def test_holiday_table_with_two_projects(self):
+        self.cfg["paths"]["holiday_roadmap"] = self.vault / "plan.md"
+        (self.vault / "plan.md").write_text(
+            "## Day by day: Robot + Website (2026-12-27)\n\n| Date | Robot (~1 h) | Website (~1 h) |\n|---|---|---|\n"
+            "| **Dec 28** | G1: range - and budget | One page |\n| **Jan 1** | - | Apply |\n| **Jan 12** | Off | Off |\n"
+            "| **Jan 15-17** | - | - (Main only) |\n")
+        do = lambda *d: (aglow.read_holiday_today(self.cfg, date(*d)) or {}).get("do")
+        self.assertEqual(do(2026, 12, 28), "Robot: G1: range - and budget · Website: One page")
+        self.assertEqual([do(2027, 1, d) for d in (1, 12, 16)], ["Website: Apply", "Off", None])
 
     def test_week_stats_blocks_and_reflection(self):
         monday = date(2026, 12, 21)
-        self.note(monday, log="- [x] 09:00 ASIC: nandgame\n- [x] 13:00 Skills: phone", refl_ok=" focused")
+        self.note(monday, log="- [x] 09:00 Main: nandgame\n- [x] 13:00 Skills: phone", refl_ok=" focused")
         self.note(monday + aglow.timedelta(days=1))  # empty template: not reflected
-        with mock.patch.object(aglow, "block_hours", return_value={"ASIC": 3.0}):
+        with mock.patch.object(aglow, "block_hours", return_value={"Main": 3.0}):
             days = aglow.week_stats(self.cfg, monday)
-        self.assertEqual(days[0]["blocks"], ["ASIC", "Skills"])
-        self.assertEqual(days[0]["asic_h"], 3.0)
+        self.assertEqual(days[0]["blocks"], ["Main", "Skills"])
+        self.assertEqual(days[0]["main_h"], 3.0)
         self.assertTrue(days[0]["reflected"])
         self.assertFalse(days[1]["reflected"])
         self.assertFalse(days[2]["note"])

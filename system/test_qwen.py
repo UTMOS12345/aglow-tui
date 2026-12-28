@@ -6,7 +6,11 @@ and STATE/ACTIVITY are patched to temp paths so the real state folder is never t
 """
 
 import json
+import os
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -134,6 +138,67 @@ class LogActivityTest(unittest.TestCase):
             qwen.log_activity("claude", "qwen_ask", "x", "", 0.1, True)  # must not raise
 
 
+class CrashedServerTest(unittest.TestCase):
+    """A server that died must be noticed and started again. The "server" here is a small Python process."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        state, popen, sleep = Path(tmp.name), subprocess.Popen, time.sleep
+        self.started = []
+
+        def start_process(cmd, **kw):       # the watchdog would look at the real server: leave it out
+            if "watchdog" not in cmd:
+                self.started.append(popen(cmd, **kw))
+                return self.started[-1]
+        for target, name, new in ((qwen, "STATE", state), (qwen, "LOG", state / "log"), (qwen, "PIDFILE", state / "pid"),
+                                  (qwen, "LAST_USED", state / "used"), (qwen.subprocess, "Popen", start_process),
+                                  (qwen.time, "sleep", lambda s: sleep(0.01))):
+            p = mock.patch.object(target, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(lambda: [(p.kill(), p.wait()) for p in self.started])
+
+    def fake(self, code):
+        return mock.patch.object(qwen, "server_command", return_value=[sys.executable, "-c", code, "llama-server"])
+
+    def crashed(self):
+        """A server that has ended, but that nobody has looked at yet (a zombie), as after an out-of-memory kill."""
+        p = subprocess.Popen([sys.executable, "-c", "pass", "llama-server"])
+        os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT)
+        qwen.PIDFILE.write_text(str(p.pid))
+        return p.pid
+
+    def test_a_crashed_server_is_not_running(self):
+        self.crashed()
+        self.assertIsNone(qwen.server_pid())
+        with mock.patch.object(qwen, "healthy", return_value=False):
+            self.assertEqual(qwen.status(), "stopped")
+
+    def test_start_replaces_a_crashed_server(self):
+        old = self.crashed()
+        with self.fake("import time; time.sleep(60)"), mock.patch.object(qwen, "healthy", side_effect=[False, False, True]):
+            self.assertIn("started", qwen.start(wait=5))
+        self.assertNotIn(qwen.server_pid(), (None, old))
+        self.assertEqual(qwen.stop(), "stopped")
+        self.assertIsNone(qwen.server_pid())
+
+    def test_a_server_that_dies_while_loading_is_reported_at_once(self):
+        t0 = time.time()
+        with self.fake("raise SystemExit(1)"), mock.patch.object(qwen, "healthy", return_value=False):
+            with self.assertRaisesRegex(RuntimeError, "exited"):
+                qwen.start(wait=8)
+        self.assertLess(time.time() - t0, 6)
+
+    def test_the_number_of_another_program_is_not_our_server(self):
+        """After a reboot the old number can belong to anything: stop() must never end that program."""
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        qwen.PIDFILE.write_text(str(other.pid))
+        self.assertIsNone(qwen.server_pid())
+        self.assertEqual(qwen.stop(), "not running")
+        self.assertIsNone(other.poll())
+
+
 class DescribeCallTest(unittest.TestCase):
     def test_ask_returns_the_prompt(self):
         self.assertEqual(qwen.describe_call("qwen_ask", {"prompt": "why is the sky blue?"}),
@@ -203,6 +268,29 @@ class CallToolLoggingTest(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         self.assertTrue(lines[0]["ok"])
         self.assertEqual(lines[0]["result"], "an answer")  # first line only
+
+
+class EyesTests(unittest.TestCase):
+    """A server without the image part is started again, but not while it answers someone."""
+
+    def run_it(self, sees, busy=(), file=True, wait=600):
+        done, sees, busy = [], list(sees), list(busy)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(qwen, "STATE", Path(tmp)), \
+                mock.patch.object(qwen, "start", lambda: done.append("start")), mock.patch.object(qwen, "stop", lambda: done.append("stop")), \
+                mock.patch.object(qwen, "can_see", lambda: sees.pop(0)), mock.patch.object(qwen, "busy", lambda: busy.pop(0) if busy else False), \
+                mock.patch.object(qwen, "vision_file", lambda: Path("/m") if file else None), mock.patch.object(qwen.time, "sleep", lambda s: done.append("wait")):
+            try:
+                qwen.open_eyes(wait)
+            except RuntimeError as e:
+                done.append(str(e))
+        return done
+
+    def test_restart_only_when_needed_and_free(self):
+        self.assertEqual(self.run_it([True]), ["start"])
+        self.assertEqual(self.run_it([False, False, True, True]), ["start", "stop", "start"])
+        self.assertEqual(self.run_it([False, False, False, True, True], busy=[True]), ["start", "wait", "stop", "start"])
+        self.assertEqual(self.run_it([False, False], busy=[True], wait=-1), ["start", "Qwen is busy with something else"])
+        self.assertIn("missing", self.run_it([False], file=False)[-1])
 
 
 if __name__ == "__main__":

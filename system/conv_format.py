@@ -222,6 +222,16 @@ def inline_line(core):
     return core
 
 
+SIGN_NUMBER = re.compile(r"(?<![\\$])\$(\\(?:pm|mp|approx|sim|leq?|geq?|times)|[<>≈±≤≥~])\s*\$(\d+(?:[.,]\d+)?)")
+
+
+def sign_and_number(core):
+    r"""$\pm$1 mm -> $\pm 1$ mm: with a digit right behind the closing $, Obsidian shows no formula."""
+    parts = CODE.split(core)
+    parts[::2] = [SIGN_NUMBER.sub(r"$\1 \2$", p) for p in parts[::2]]
+    return "".join(parts)
+
+
 def headings(lines):
     """No H1 (the file name is the title), a space after the #s, one blank line around headings."""
     out, title = [], False
@@ -274,7 +284,7 @@ def fix_once(md):
         lines, _ = scan(md)
         for l in lines:
             if l.kind in ("text", "table", "heading"):
-                l.core = inline_line(l.core)
+                l.core = inline_line(sign_and_number(l.core))
     lines, _ = scan(headings(lines))
     out, blanks = [], 0
     for l in lines:

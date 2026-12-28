@@ -28,13 +28,14 @@ HOME = Path.home()
 CFG = aglow.load_config()
 OPTIONS = {
     "claude_pages": 15,        # handwritten / scanned pages Claude may read per night
-    "web_checks": 20,          # claims Claude may check on the web per night
+    "fact_checker": "qwen",    # open facts: qwen (no limit), claude, or qwen+claude (conv_facts.py)
+    "web_checks": 20,          # claims Claude may check on the web per night (not for "qwen")
     "claude_model": "",        # "" = your default model
     "reader": "auto",          # who reads photographed pages: auto, claude or local (conv_readers.py)
     "auto_night": True,        # files in the drop folder are converted by the night shift
     "export_pdf": True,
-    "books": "~/Physics/Books",
-    "learning": ["03_Knowledge/Physics", "03_Knowledge/IB", "Physics Vault"],  # gaps become questions here
+    "books": "~/aglow-notes/books",
+    "learning": ["03_Knowledge/Physics"],  # gaps become questions here
     **CFG.get("convert", {}),
 }
 VAULT = Path(CFG["paths"]["vault"])
@@ -42,7 +43,7 @@ DROP = VAULT / "00_Inbox" / "convert"
 STAGING = VAULT / "00_Inbox" / "converted"
 ATTACH = VAULT / "99_System" / "Attachments"
 ORIGINALS = ATTACH / "originals"
-PHYSICS_VAULT = HOME / "Aglow" / "public-vault"   # optional: a vault you publish
+PUBLIC_VAULT = aglow.place.DATA / "public-vault"   # optional: a vault you publish
 STATE = qwen.STATE / "convert"          # jobs, budget, book index (outside the vault and git)
 VENV_PY = Path(__file__).resolve().parents[1] / ".venv" / "bin" / "python"   # has sympy
 

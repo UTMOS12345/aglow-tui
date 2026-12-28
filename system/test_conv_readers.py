@@ -22,7 +22,7 @@ class ReaderTests(unittest.TestCase):
     IMAGES = [{"source": "a.jpg", "page": 1, "image": "pages/a.jpg"}, {"source": "b.jpg", "page": 1, "image": "pages/b.jpg"}]
 
     def setUp(self):
-        for p in (mock.patch.object(r, "small", lambda path: "abc"), mock.patch.object(r.conv_learn, "prompt", lambda: "")):
+        for p in (mock.patch.object(r, "small", lambda path, side=0: "abc"), mock.patch.object(r.conv_learn, "prompt", lambda: "")):
             p.start()
             self.addCleanup(p.stop)
 
@@ -43,7 +43,8 @@ class ReaderTests(unittest.TestCase):
 
     def test_what_is_not_trusted(self):
         for a, b, word in ((page(), page("Something else is written here, about a rope."), "differ"),
-                           (page("Ab" * 30 + " $x = 1$ $y = 2$ $z = 3$"), page("Ab" * 30 + " $x = 7$ $y = 9$ $z = 3$"), "formulas"),
+                           (page("A long line about a rope over a pulley and two different blocks. $x = 1$ $y = 2$ $z = 3$"),
+                            page("A long line about a rope over a pulley and two different blocks. $x = 7$ $y = 9$ $z = 3$"), "formulas"),
                            (page(confidence="medium"), page(), "not sure"), (page(CLEAR + "[?]"), page(CLEAR + "[?]"), "could not read"),
                            (page("the same words again " * 9), page("the same words again " * 9), "repeats"), (page(""), page(""), "no text")):
             self.assertIn(word, " ".join(self.local(a, b)["why"]))
@@ -52,17 +53,28 @@ class ReaderTests(unittest.TestCase):
         self.assertIsNone(self.local(OSError("down"))["text"])
         self.assertEqual(self.local(page(), OSError("down"))["why"], ["read only once"])
 
-    def test_only_hard_pages_go_to_claude(self):
-        mine = lambda images, folder: [{**images[0], "text": "one", "why": []}, {**images[1], "text": "tw0", "why": ["differ"], "uncertain": []}]
+    def test_what_is_handwriting(self):
+        say = lambda text: lambda prompt, pictures, **kw: (text, "")
+        self.assertEqual([r.by_hand("a.jpg", say(t)) for t in ("PRINTED", "printed.", "HANDWRITTEN", "", "PRINTED and HANDWRITTEN")], [False, False, True, True, True])
+        def down(*a, **k):
+            raise OSError("down")
+        self.assertTrue(r.by_hand("a.jpg", down))
+
+    def test_handwriting_and_hard_pages_go_to_claude(self):
+        local_saw = []
+        mine = lambda images, folder: local_saw.extend(im["source"] for im in images) or [
+            {**im, "text": "one", "why": [] if im["source"] == "a.jpg" else ["differ"]} for im in images]
+        printed, written = lambda p: False, lambda p: True
         asked = []
         def claude(images, folder):
             asked.extend(im["source"] for im in images)
             return [{**im, "text": "two", "reader": "claude"} for im in images]
-        self.assertEqual([p["text"] for p in r.read_auto(self.IMAGES, "x", mine, claude)], ["one", "two"])
-        self.assertEqual(asked, ["b.jpg"])
+        self.assertEqual([p["text"] for p in r.read_auto(self.IMAGES, "x", mine, claude, printed)], ["one", "two"])
+        self.assertEqual((asked, local_saw), (["b.jpg"], ["a.jpg", "b.jpg"]))
+        self.assertEqual([p["text"] for p in r.read_auto(self.IMAGES, "x", mine, claude, written)], ["two", "two"])
+        self.assertEqual(local_saw, ["a.jpg", "b.jpg"])                   # handwriting is not even tried
         none = lambda images, folder: [{**im, "text": None, "error": None} for im in images]       # tonight's pages are used up
-        last = r.read_auto(self.IMAGES, "x", mine, none)[1]
-        self.assertEqual((last["text"], last["confidence"], last["uncertain"]), ("tw0", "low", [r.LOCAL_NOTE]))
+        self.assertEqual([p["text"] for p in r.read_auto(self.IMAGES, "x", mine, none, printed)], ["one", None])      # it waits
 
     def test_without_the_image_file_claude_reads(self):
         with mock.patch.object(qwen, "vision_file", return_value=None):

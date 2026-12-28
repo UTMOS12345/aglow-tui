@@ -3,7 +3,7 @@
 
 plan()        which notes, titles, folders, tags (JSON from Qwen, checked in code)
 find_related() notes on the same topic from brain search -> allowed [[links]] and merge candidates
-write_note()  the rewrite: keeps his words, Physics Vault style, gaps become questions in learning folders
+write_note()  the rewrite: keeps his words, public vault style, gaps become questions in learning folders
 audit()       what is in the note but not in the source -> marked as added by the AI
 missing()     numbers that are in the source but not in the note -> one retry, then a warning
 merge()       new sections for an existing note; the existing lines are never changed

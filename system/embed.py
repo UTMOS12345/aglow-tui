@@ -10,7 +10,9 @@ Private folders are never read (same rules as search.py).
 """
 
 import base64
+import fcntl
 import json
+import math
 import re
 import sys
 import time
@@ -19,6 +21,7 @@ from array import array
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import aglow   # noqa: E402  (safe writing)
 import qwen    # noqa: E402  (STATE folder, privacy rules)
 import search  # noqa: E402  (file walking, BM25)
 
@@ -81,7 +84,7 @@ def normalize(vec):
 
 
 def dot(a, b):
-    return sum(x * y for x, y in zip(a, b))
+    return math.sumprod(a, b)
 
 
 def embed(texts, kind="document", post=None):
@@ -126,13 +129,20 @@ def load(path=None):
 def save(data, path=None):
     path = Path(path or INDEX)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data), encoding="utf-8")
-    tmp.replace(path)
+    aglow.write_safe(path, json.dumps(data))
 
 
 def update(roots, skip=(), path=None, post=None, log=None):
-    """Re-embed only new or changed files; drop files that are gone. Returns (index, n_embedded_files)."""
+    """Re-embed only new or changed files; drop files that are gone. Returns (index, n_embedded_files).
+    One program at a time: a second one waits, then finds the work done instead of doing it again."""
+    lock_file = Path(path or INDEX).with_suffix(".lock")
+    lock_file.parent.mkdir(parents=True, exist_ok=True)
+    with lock_file.open("w") as lock:              # the TUI, the night shift and the converter can overlap
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _update(roots, skip, path, post, log)
+
+
+def _update(roots, skip, path, post, log):
     data = load(path)
     files = data["files"]
     seen, todo = set(), []
@@ -199,9 +209,8 @@ def fuse(sem, kw, k=10):
 
 
 def config():
-    import aglow
     conf = aglow.load_config().get("search", {})
-    return [Path(r).expanduser() for r in conf.get("roots", [])], conf.get("skip", ())
+    return [aglow.place.expand(r) for r in conf.get("roots", [])], conf.get("skip", ())
 
 
 class Searcher:

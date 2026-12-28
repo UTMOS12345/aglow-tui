@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Aglow command centre: builds Home.md and daily notes from the hubs, and captures notes.
 
-Reads the plan files named in config.toml (never writes to them).
+Reads the plan files named in the settings (place.py) (never writes to them).
 Writes only inside the Aglow vault.
 
     aglow.py home                 regenerate vault/Home.md
@@ -12,14 +12,18 @@ Writes only inside the Aglow vault.
 """
 
 import argparse
+import importlib
 import json
 import os
 import re
+import secrets
 import sys
-import tomllib
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import place  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 MONTHS = {m: i for i, m in enumerate(
@@ -30,10 +34,14 @@ DASH = r"[–—-]"
 # ---------- helpers ----------
 
 def load_config():
-    with open(ROOT / "config.toml", "rb") as f:
-        cfg = tomllib.load(f)
-    cfg["paths"] = {k: Path(v).expanduser() for k, v in cfg["paths"].items()}
+    cfg = place.settings()
+    cfg["paths"] = {k: place.expand(v) for k, v in cfg["paths"].items()}
     return cfg
+
+
+def tui_file():
+    """Dashboard layout, schedule and shortcuts."""
+    return Path(os.environ.get("AGLOW_TUI_CONFIG") or place.CONFIG / "tui.json")
 
 
 def read(path):
@@ -41,6 +49,27 @@ def read(path):
         return path.read_text(encoding="utf-8")
     except OSError:
         return None
+
+
+def write_safe(path, text):
+    """Replace a whole file at once, so a crash leaves the old text or the new one, never half of it.
+    Every call has its own temp file (hidden, so Obsidian ignores it): two programs can't mix their text."""
+    path = Path(path).resolve()                    # a link stays a link
+    mode = path.stat().st_mode & 0o777 if path.exists() else None
+    if mode is not None and not os.access(path, os.W_OK):
+        raise PermissionError(f"{path} is read-only")
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+    try:
+        with open(tmp, "x", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())                   # on the disk before it takes the old file's place
+        if mode is not None:
+            tmp.chmod(mode)
+        tmp.replace(path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def table_rows(lines):
@@ -150,8 +179,8 @@ def read_deadlines(cfg, today):
     return sorted(out, key=lambda d: d.start), None
 
 
-def read_asic_today(cfg, today):
-    text = read(cfg["paths"]["asic_plan"])
+def read_main_today(cfg, today):
+    text = read(cfg["paths"]["main_plan"])
     if not text:
         return None
     for cells in table_rows(section(text, r"Day-by-day schedule")):
@@ -163,10 +192,26 @@ def read_asic_today(cfg, today):
     return None
 
 
+def read_two_projects(lines, today):
+    """A table with one column per project: Date | Robot (~1 h) | Website (~1 h). "-" = nothing that day."""
+    head = next((l for l in lines if l.lstrip().startswith("| Date")), "")
+    names = [re.sub(r"\s*\(.*", "", plain(c)) for c in head.strip().strip("|").split("|")]
+    for cells in table_rows(lines):
+        rng = parse_day_range(plain(cells[0]), today)
+        if rng and rng[0] <= today <= rng[1]:
+            jobs = [(n, plain(c)) for n, c in zip(names[1:], cells[1:]) if not re.match(r"[-–—](\s|$)", plain(c))]
+            if jobs and all(re.match(r"(Rest|Off)\b", c) for _, c in jobs):
+                return {"do": jobs[0][1], "links": ""}
+            return {"do": " · ".join(f"{n}: {c}" for n, c in jobs), "links": ""} if jobs else None
+    return None
+
+
 def read_holiday_today(cfg, today):
     text = read(cfg["paths"]["holiday_roadmap"])
     if not text:
         return None
+    if two := read_two_projects(section(text, r"Day by day:"), today):
+        return two
     for cells in table_rows(section(text, r"Skills block, day by day")):
         if len(cells) < 2:
             continue
@@ -367,13 +412,12 @@ def append_log(cfg, today, text):
     note = path.read_text(encoding="utf-8")
     head, sep, rest = note.partition("## Log\n")
     if not sep:
-        path.write_text(note.rstrip() + f"\n\n## Log\n- {text}\n", encoding="utf-8")
+        write_safe(path, note.rstrip() + f"\n\n## Log\n- {text}\n")
         return
     body, sep2, tail = rest.partition("\n## ")
     lines = [l for l in body.splitlines() if l.strip() not in ("-", "")]
     lines.append(f"- {text}")
-    path.write_text(head + sep + "\n".join(lines) + "\n" + (sep2 + tail if sep2 else ""),
-                    encoding="utf-8")
+    write_safe(path, head + sep + "\n".join(lines) + "\n" + (sep2 + tail if sep2 else ""))
 
 
 # ---------- rendering ----------
@@ -386,26 +430,24 @@ def days_label(d, today):
 
 
 def render_today(cfg, today):
-    asic = read_asic_today(cfg, today)
+    main = read_main_today(cfg, today)
     skills = read_holiday_today(cfg, today)
-    resting = [x for x in (asic and asic["do"], skills and skills["do"]) if x]
+    resting = [x for x in (main and main["do"], skills and skills["do"]) if x]
     if resting and all(re.match(r"(Rest|Off)\b", x) for x in resting):
-        return ["- **Rest day — fully off.** 🎉 No ASIC, no skills, no physics."]
+        return ["- **Rest day — fully off.** 🎉"]
     lines = []
-    if asic:
-        lines.append(f"- **ASIC — morning ({asic['hours']} h):** {asic['do']}  \n"
-                     f"  ✅ Done when: {asic['check']}")
+    if main:
+        lines.append(f"- **Main plan ({main['hours']} h):** {main['do']}  \n"
+                     f"  ✅ Done when: {main['check']}")
     if skills:
         extra = f" _(→ {skills['links']})_" if skills["links"] not in ("", "—") else ""
-        lines.append(f"- **Skills — afternoon:** {skills['do']}{extra}")
+        lines.append(f"- **Skills:** {skills['do']}{extra}")
     physics = read_physics_today(cfg, today)
     if physics:
-        lines.append(f"- **Physics — [[Physics Roadmap v5|week {physics['week']}]], {physics['topic']}:** "
+        lines.append(f"- **Study, week {physics['week']}, {physics['topic']}:** "
                      f"{physics['do']}  \n  ✅ Week done when: {physics['check']}")
-    elif asic or skills:
-        lines.append("- **Physics — evening (optional, 30–45 min):** prediction questions or reading")
-    if not (asic or skills):
-        lines.append("- _No holiday-plan row for today — check the timeline's month plan._")
+    if not (main or skills):
+        lines.append("- _No plan row for today._")
     return lines
 
 
@@ -480,6 +522,21 @@ def build_home(cfg, today):
     return "\n".join(out)
 
 
+def lines_from(module, cfg, what, day):
+    """Lines from memory.py or work.py (their brief or week). A broken file there must not cost him the daily note."""
+    try:
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        out = getattr(importlib.import_module(module), what)(cfg, day)
+    except Exception as e:
+        out = f"- **{module.capitalize()}:** could not be read ({type(e).__name__}), see `aglow doctor`"
+    return out if isinstance(out, list) else [out] if out else []
+
+
+def memory_line(cfg, what, day):
+    return lines_from("memory", cfg, what, day)
+
+
 def build_brief(cfg, today):
     deadlines, _ = read_deadlines(cfg, today)
     horizon = cfg["home"]["brief_horizon_days"]
@@ -491,7 +548,7 @@ def build_brief(cfg, today):
             f"{shorten(d.milestone, 60)} ({days_label(d, today)})" for d in soon))
     if ib and (ib["late"] or any(r["days"] <= horizon for r in ib["coming"])):
         out.append(f"- **IB:** {ib_next(ib)}")
-    return out
+    return out + lines_from("work", cfg, "brief", today) + memory_line(cfg, "brief", today)
 
 
 DAILY_TEMPLATE = """---
@@ -525,7 +582,7 @@ def write_daily(cfg, today):
     path.parent.mkdir(parents=True, exist_ok=True)
     text = read(path) or DAILY_TEMPLATE.format(iso=today.isoformat())
     text = replace_block(text, "aglow:brief", "\n".join(build_brief(cfg, today)))
-    path.write_text(text, encoding="utf-8")
+    write_safe(path, text)
     return path
 
 
@@ -561,14 +618,10 @@ def day_schedule(conf, day=None):
     return conf.get("days", {}).get((day or date.today()).isoformat()) or conf["schedule"]
 
 
-def block_hours():
-    """Hours per schedule block label, from the TUI config (if present)."""
-    try:
-        conf = json.loads(Path(os.environ.get("AGLOW_TUI_CONFIG") or ROOT / "tui.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+def block_hours(conf, day):
+    """Hours per block label on that day."""
     out = {}
-    for b in [b for day in conf.get("days", {}).values() for b in day] + conf.get("schedule", []):
+    for b in day_schedule(conf, day):
         try:
             h1, m1 = map(int, b["start"].split(":")); h2, m2 = map(int, b["end"].split(":"))
         except (KeyError, ValueError):
@@ -577,40 +630,36 @@ def block_hours():
     return out
 
 
-def week_stats(cfg, monday):
-    """Per-day numbers for the ISO week starting on monday."""
-    vault, hours = cfg["paths"]["vault"], block_hours()
+def week_stats(cfg, monday, conf=None):
+    """Per-day numbers for the ISO week starting on monday, from the notes. (The measured hours are in work.py.)"""
+    vault = cfg["paths"]["vault"]
+    if conf is None:
+        conf = json.loads(read(tui_file()) or '{"schedule": []}')
     days = []
     for i in range(7):
         d = monday + timedelta(days=i)
         note = read(vault / "01_Daily" / f"{d.isoformat()}.md")
         inbox = read(vault / "00_Inbox" / f"{d.isoformat()}.md") or ""
         lines = log_lines(note) if note else []
+        by_hand = log_lines(replace_block(note, "aglow:log", "")) if note else []      # without the block of work.py
         ticked = [re.sub(r"^\[x\]\s*(\d{1,2}:\d{2}\s*)?", "", l).split(":", 1)[0].strip()
-                  for l in lines if l.startswith("[x]")]
+                  for l in by_hand if l.startswith("[x]")]
+        ticked = list(dict.fromkeys(ticked))                                           # ticked twice is still one block
+        hours = block_hours(conf, d)
         refl = note.split("## Reflection", 1)[1] if note and "## Reflection" in note else ""
         days.append({"date": d, "note": note is not None, "blocks": ticked,
-                     "asic_h": sum(hours.get(b, 0) for b in ticked if "asic" in b.lower()),
+                     "main_h": sum(hours.get(b, 0) for b in ticked if "main" in b.lower()),
                      "logs": len(lines), "captures": sum(1 for l in inbox.splitlines() if l.startswith("- [")),
                      "reflected": bool(re.search(r":[ \t]*[^\s]", refl))})
     return days
 
 
 def render_week(cfg, monday):
-    days = week_stats(cfg, monday)
-    out = ["| Day | Blocks ticked | ASIC h | Log lines | Captures | Reflection |",
-           "|---|---|---|---|---|---|"]
-    for x in days:
-        out.append(f"| {x['date']:%a %d} | {', '.join(x['blocks']) or '—'} | {x['asic_h']:.1f} | {x['logs']} "
-                   f"| {x['captures']} | {'✓' if x['reflected'] else '—'} |")
-    tot = lambda k: sum(x[k] for x in days)
-    out.append("")
-    out.append(f"- **Totals:** ASIC ≈ {tot('asic_h'):.1f} h · {sum(len(x['blocks']) for x in days)} blocks ticked · "
-               f"{sum(1 for x in days if x['logs'])}/7 days logged · {tot('captures')} captures · "
-               f"{sum(1 for x in days if x['reflected'])}/7 reflections")
+    out = lines_from("work", cfg, "week", monday)
     ib = read_ib(cfg, date.today())
     if ib:
         out.append(f"- **IB now:** est. {ib['total']}/{ib['out_of']} · {ib_next(ib)}")
+    out += memory_line(cfg, "week", monday)
     deadlines, _ = read_deadlines(cfg, monday + timedelta(days=7))
     nxt = [d for d in deadlines if 0 <= (d.start - monday).days - 7 <= 14]
     if nxt:
@@ -652,7 +701,7 @@ def write_week(cfg, today):
     path = cfg["paths"]["vault"] / "05_Reviews" / f"{week}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     text = read(path) or WEEK_TEMPLATE.format(week=week)
-    path.write_text(replace_block(text, "aglow:week", "\n".join(render_week(cfg, monday))), encoding="utf-8")
+    write_safe(path, replace_block(text, "aglow:week", "\n".join(render_week(cfg, monday))))
     return path
 
 
@@ -675,7 +724,7 @@ def main(argv=None):
         print(f"captured → {capture(cfg, text, today)}")
     elif a.cmd == "home":
         home = cfg["paths"]["vault"] / "Home.md"
-        home.write_text(build_home(cfg, today), encoding="utf-8")
+        write_safe(home, build_home(cfg, today))
         print(f"updated → {home}")
     elif a.cmd == "daily":
         print(f"daily → {write_daily(cfg, today)}")

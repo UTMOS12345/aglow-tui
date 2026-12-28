@@ -1176,7 +1176,7 @@ def has_package(name):
 
 
 def is_english(text):
-    """English hyphenation would cut Russian and Uzbek words in the wrong places."""
+    """English hyphenation would cut words of other languages in the wrong places."""
     words = re.findall(r"[^\W\d_]+", re.sub(r"```.*?```|\$[^$]*\$", " ", text, flags=re.S).lower())
     common = sum(w in {"the", "of", "and", "is", "to", "a", "in", "it", "for", "that", "with", "on", "are"} for w in words)
     return len(words) < 30 or common / len(words) > 0.08
