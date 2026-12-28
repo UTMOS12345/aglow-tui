@@ -30,6 +30,11 @@ rules = []               # your own rules for the agent, one text each
 hubs = ["~/aglow-notes/plans"]   # folders the agent reads but never changes
 trust = "normal"         # "ask" = every change asks y/n; "normal" = small changes run at once and /undo takes them back, big ones ask; "full" = only what can't be taken back asks
 
+[qwen]                   # the local AI: llama-server (llama.cpp) with a chat model as a .gguf file
+model = "~/models/Qwen4-35B-A3B-UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"
+options = ["-ngl", "99", "-ncmoe", "36", "-fa", "on", "-t", "8", "-c", "65536"]  # for 8 GB graphics memory; Aglow counts on a context of 64k
+port = 8091
+
 [night]
 until = "07:00"          # default stop time for `qwen night start`
 auto_practice = true     # each night, queue practice questions for tomorrow's main block
@@ -60,14 +65,3 @@ roots = ["~/aglow-notes/vault", "~/aglow-notes/plans"]
 skip = ["_ARCHIVE", "Old", "node_modules", "build", "sim_build", "convert", "converted", "originals", "_export", "_study"]  # folder names left out (old plans, build output, drafts)
 areas = {}               # name = ["/piece of a path"]: parts of your notes the agent can search alone
 trust = {}               # "/piece of a path" = 1.2: these count more (or less) in a search
-
-[convert]                # note converter (system/convert.py)
-claude_pages = 15        # handwritten or scanned pages Claude may read per night
-fact_checker = "qwen"    # open facts: "qwen" = local, Wikipedia and own calculation, no limit; "claude"; "qwen+claude" = Claude gets what Qwen left open
-web_checks = 20          # facts Claude may check on the web per night (not used with "qwen")
-claude_model = ""        # "" = your default Claude model
-reader = "auto"          # photographed pages: "auto" = handwriting by Claude, printed pages by the local model; "claude"; "local" (bad at handwritten formulas)
-auto_night = true        # files in vault/00_Inbox/convert are converted by the night shift
-export_pdf = true        # also make .tex and .pdf
-books = "~/aglow-notes/books"   # PDFs that facts are checked against, optional
-learning = ["03_Knowledge/Physics"]  # here gaps become questions for you, not text

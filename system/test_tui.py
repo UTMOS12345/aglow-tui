@@ -2,7 +2,7 @@
 
     ../.venv/bin/python -m unittest system/test_tui.py
 
-The vault, the hubs, tui.json and the state file are all in a temp folder; Qwen and the note converter are off.
+The vault, the hubs, tui.json and the state file are all in a temp folder; Qwen is off, and no plugin is on.
 """
 
 import asyncio
@@ -43,9 +43,7 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
         for target, name, value in [
                 (tui, "CONF", self.conf), (tui, "STATE", root / "state.json"),
                 (tui.aglow, "load_config", lambda: cfg), (tui.AglowApp, "poll_qwen", lambda s: None),
-                (tui.NotesPlate, "sync_filed", lambda s, now: None), (tui.convert, "staged", list),
-                (tui.convert, "jobs", list), (tui.convert, "fresh_entries", list), (tui.convert, "progress", lambda: None),
-                (tui.convert, "facts_line", str), (tui.AgentsPlate, "jobs", lambda s: []),
+                (tui.AgentsPlate, "jobs", lambda s: []),
                 (tui.control, "JOURNAL", root / "journal"), (tui.assistant, "CHATS", root / "chats"), (tui.qwen, "healthy", lambda: False),
                 (tui.night, "QUEUE", root / "Night queue.md")]:
             p = mock.patch.object(target, name, value)
@@ -71,6 +69,42 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
         table.move_cursor(row=table.get_row_index(name))
         await pilot.press("enter")
         await pilot.pause()
+
+    async def test_every_tab_is_there_in_a_narrow_window(self):
+        views = {**tui.KEYS, "convert": "-", "ib": "5"}
+        for width in (200, 118, 60):
+            line = tui.tab_line(views, "memory", width).plain
+            self.assertLessEqual(len(line.rstrip()), width)
+            self.assertIn("=:memory", line)
+            for key in views.values():
+                self.assertIn(f" {key}", line)
+        app = tui.AglowApp()
+        async with app.run_test(size=(80, 40)) as pilot:
+            await pilot.pause()
+            self.assertIn("1:dash", app.query_one("#tabs").render().plain)
+            self.assertNotIn("2:schedule", app.query_one("#tabs").render().plain)
+            await pilot.resize_terminal(150, 40)
+            await pilot.pause()
+            self.assertIn("2:schedule", app.query_one("#tabs").render().plain)
+
+    async def test_empty_panels_say_what_belongs_there(self):
+        app = tui.AglowApp()
+        async with app.run_test(size=(150, 45)) as pilot:
+            await pilot.pause()
+            for name, word in (("countdown", "timeline"), ("maker", "maker_dashboard"), ("inbox", "Press a")):
+                hint = app.query_one(f"#dash #p-{name} .empty") if app.query(f"#dash #p-{name}") else next(p for p in app.query(tui.PLATES[name])).query_one(".empty")
+                self.assertTrue(hint.display, name)
+                self.assertIn(word, hint.render().plain)
+            with mock.patch.object(tui.review, "open_file") as go, mock.patch.object(app, "notify") as said:
+                app.open_plan("timeline")
+                self.assertIn("aglow setup", said.call_args[0][0])
+                app.cfg["paths"]["timeline"].write_text("# Timeline\n")
+                app.open_plan("timeline")
+            self.assertEqual(go.call_args[0][0], app.cfg["paths"]["timeline"])
+            app.cfg["paths"]["maker_dashboard"].write_text("| Project | Stage | Next action | Blocked | Expected |\n|---|---|---|---|---|\n| Arm | Build | Test it | | |\n")
+            panel = next(p for p in app.query(tui.MakerPlate))
+            panel.reload()
+            self.assertFalse(panel.query_one(".empty").display)
 
     async def test_old_setting_still_works(self):
         async with self.run_app() as pilot:
@@ -255,9 +289,7 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
                 return {"content": x, "tool_calls": []}
             return {"content": "", "tool_calls": x}
         for target, name, value in [
-                (tui, "CONF", self.w.conf), (tui, "STATE", self.w.state), (tui.AglowApp, "poll_qwen", lambda s: None), (tui.NotesPlate, "sync_filed", lambda s, now: None),
-                (tui.convert, "staged", list), (tui.convert, "jobs", list), (tui.convert, "fresh_entries", list), (tui.convert, "progress", lambda: None),
-                (tui.convert, "facts_line", str), (tui.AgentsPlate, "jobs", lambda s: []), (tui.control, "JOURNAL", self.w.root / "journal"),
+                (tui, "CONF", self.w.conf), (tui, "STATE", self.w.state), (tui.AglowApp, "poll_qwen", lambda s: None), (tui.AgentsPlate, "jobs", lambda s: []), (tui.control, "JOURNAL", self.w.root / "journal"),
                 (tui.assistant, "CHATS", self.w.root / "chats"), (tui.qwen, "healthy", lambda: True), (tui.qwen, "start", lambda *a: None),
                 (tui.assistant.recall, "Brain", lambda *a, **k: self.w.brain), (tui.assistant.Assistant, "_llm", llm),
                 (tui.qwen, "server_pid", lambda: self.pid), (tui.assistant.Assistant, "warm_up", lambda s: self.woken.append(self.pid))]:

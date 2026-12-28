@@ -1,0 +1,19 @@
+title = "Note converter"
+about = "photos, PDFs and rough text become clean notes that wait for your OK"
+api = 1
+
+[needs]
+programs = ["pandoc", "xelatex", "magick", "rsvg-convert", "pdftotext", "pdftoppm", "tesseract", "bwrap"]
+packages = ["sympy"]
+install = "uv sync --extra convert"
+
+[options]
+claude_pages = 15        # handwritten or scanned pages Claude may read per night
+fact_checker = "qwen"    # open facts: "qwen" = local, Wikipedia and own calculation, no limit; "claude"; "qwen+claude" = Claude gets what Qwen left open
+web_checks = 20          # facts Claude may check on the web per night (not used with "qwen")
+claude_model = ""        # "" = your default Claude model
+reader = "auto"          # photographed pages: "auto" = handwriting by Claude, printed pages by the local model; "claude"; "local" (bad at handwritten formulas)
+auto_night = true        # files in vault/00_Inbox/convert are converted by the night shift
+export_pdf = true        # also make .tex and .pdf
+books = "~/aglow-notes/books"        # PDFs that facts are checked against, optional
+learning = ["03_Knowledge/Physics"]  # here gaps become questions for you, not text

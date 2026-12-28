@@ -3,6 +3,7 @@
 
     aglow plugin list                       what is there, what is on
     aglow plugin on | off <name>
+    aglow <command of a plugin> …           for example: aglow convert status
     aglow plugin new <name>                 a small working example in your settings folder
     aglow plugin new <name> --vault <dir> [--private <folder in it>]   a folder of notes as a plugin, no code
 
@@ -22,6 +23,7 @@ import functools
 import importlib.util
 import inspect
 import re
+import shutil
 import sys
 import threading
 import tomllib
@@ -36,16 +38,24 @@ NAME = re.compile(r"[a-z][a-z0-9]{1,19}")
 RESERVED = {"dash", "schedule", "countdown", "maker", "agents", "inbox", "shortcuts", "chat", "calendar", "notes", "memory", "review", "stats",
             "repeat", "work", "today", "day", "history", "deadlines", "projects", "physics", "cards", "drafts", "night", "workers",
             "dashboard", "health", "changes", "main", "skills", "daily", "sources", "plans", "chats", "home", "month", "converter",
-            "refresh", "broken", "reindex", "reminder", "stop"}      # Aglow's own words
+            "refresh", "broken", "reindex", "reminder", "stop",
+            "recall", "read", "links", "list", "grep", "look", "plan", "search", "shortcut", "open", "system", "worker", "aglow", "capture",
+            "card", "remember", "forget", "undo", "note",                     # tools of the chat
+            "setup", "doctor", "plugin", "ask", "do", "index", "help",        # commands
+            "summarize"}                                                      # tasks of the night
 PART = re.compile(r"[a-z][a-z0-9_]{0,19}")
 LEVELS = ("look", "do", "ask", "hard")   # as in control.py: what may run without a question
 LINES = ("home", "brief", "week")        # hooks that give lines of markdown
 
 Vault = namedtuple("Vault", "name folder private search weight")
-Panel = namedtuple("Panel", "name file cls view aliases given")
+Panel = namedtuple("Panel", "name file cls view aliases key given")
 Look = namedtuple("Look", "name about run")
 Action = namedtuple("Action", "name about level run wait")
 Source = namedtuple("Source", "name area words run")
+Tool = namedtuple("Tool", "name about parameters run level check describe wait")
+Command = namedtuple("Command", "name about run")
+Night = namedtuple("Night", "name about run auto")
+VaultFile = namedtuple("VaultFile", "name why")
 
 
 class Broken(Exception):
@@ -71,6 +81,16 @@ class Plugin:
         vault = m.get("vault") if isinstance(m.get("vault"), dict) else {}
         self.options = place.merged({**vault, **m.get("options", {})}, options or {})
         self.vault = self._vault() if vault else None
+        self.needs = m.get("needs") if isinstance(m.get("needs"), dict) else {}
+
+    def missing(self):
+        """What it needs and this computer has not: [text]. It may work without some of it."""
+        out, packages = [], [x for x in self.needs.get("packages", []) if not any((place.CODE.parent / ".venv").glob(f"lib*/python3*/site-packages/{x}"))]
+        if programs := [x for x in self.needs.get("programs", []) if not shutil.which(x)]:
+            out.append("programs that are not there: " + ", ".join(programs))
+        if packages:
+            out.append(f"Python packages that are not there: {', '.join(packages)}" + (f". Install them with: {self.needs['install']}" if self.needs.get("install") else ""))
+        return out
 
     def _vault(self):
         o = self.options
@@ -114,7 +134,7 @@ class Api:
     def __init__(self, plugin):
         self.plugin, self.name, self.title, self.folder, self.options = plugin, plugin.name, plugin.title, plugin.folder, plugin.options
         self.state = place.STATE / "plugins" / plugin.name        # for working files; make it when you need it
-        self.parts = {k: [] for k in ("panel", "look", "action", "source", "signal", "check", *LINES)}
+        self.parts = {k: [] for k in ("panel", "look", "action", "tool", "source", "command", "night", "file", "signal", "check", *LINES)}
 
     def _name(self, name):
         if name and not PART.fullmatch(name):
@@ -126,10 +146,11 @@ class Api:
         value = self.options.get(option)
         return place.expand(value) if value else None
 
-    def panel(self, file, cls, name="", view=True, aliases=(), **given):
+    def panel(self, file, cls, name="", view=True, aliases=(), key="", **given):
         """A panel for the dashboard: class `cls` (a plate.Plate) in <file>.py. view: it also gets a whole screen and a key.
+        key: the key it would like, "-" or one of PANEL_KEYS; it gets another one if that is taken.
         given: values the class gets as attributes, e.g. your data."""
-        self.parts["panel"].append(Panel(self._name(name), file, cls, view, tuple(aliases), given))
+        self.parts["panel"].append(Panel(self._name(name), file, cls, view, tuple(aliases), key, given))
 
     def look(self, run, about, name=""):
         """Something the agent can look at: run() -> text."""
@@ -141,6 +162,32 @@ class Api:
         if level not in LEVELS[1:]:
             raise Broken(f"level must be one of {', '.join(LEVELS[1:])}")
         self.parts["action"].append(Action(self._name(name or "run"), about, level, run, wait))
+
+    def tool(self, run, about, parameters, level="ask", check=None, describe=None, wait=None, name=""):
+        """A tool of its own for the agent, when an action with one value is not enough. run(control, args) -> what happened.
+        parameters: {name: text about it, or a list of allowed words}; the first one must be given. level: one of LEVELS, or
+        level(args) -> one of them. check(control, args) -> why it can't work, or None, before he is asked.
+        describe(args) -> one line for the y/n question. wait: {action: text while it runs}."""
+        if not callable(level) and level not in LEVELS:
+            raise Broken(f"level must be one of {', '.join(LEVELS)}")
+        props = {k: {"type": "string", **({"enum": list(v)} if isinstance(v, (list, tuple)) else {"description": v} if v else {})} for k, v in parameters.items()}
+        schema = {"type": "object", "properties": props, "required": list(props)[:1]}
+        self.parts["tool"].append(Tool(self._name(name), about, schema, run, level, check, describe, wait or {}))
+
+    def command(self, run, about, name=""):
+        """A command for the terminal, `aglow <name> …`: run([words]) -> exit code (None = 0)."""
+        self.parts["command"].append(Command(self._name(name), about, run))
+
+    def night(self, run, about, auto=None, name=""):
+        """A task for the night shift, the line `- [ ] <name> :: …` in the queue. run(stop, say) -> (worked, short result, Markdown
+        for the report); stop() -> True when the time is up, say(text): what it is doing. auto(day) -> what waits, as a text, and "" for nothing:
+        then the night shift queues it by itself."""
+        self.parts["night"].append(Night(self._name(name), about, run, auto))
+
+    def vault_file(self, path, why=""):
+        """A file or folder in the vault that belongs to this plugin. why: the agent may not write there, and is told this.
+        Without why it is a file in 99_System that the agent may edit."""
+        self.parts["file"].append(VaultFile(path, why))
 
     def source(self, run, area, words="", name=""):
         """A block of the schedule can show run(day) -> text. Hours count for `area`, also for blocks with these words (a|b)."""
@@ -269,6 +316,17 @@ class Registry:
         return [(p, [f"- **{p.title}:** could not be read, see `aglow doctor`"] if got is None else [str(x) for x in got])
                 for p, got in self.call(kind, day)]
 
+    def waiting(self, day):
+        """[(name, text)]: tasks of plugins that the night shift adds by itself. One that fails adds nothing."""
+        out = []
+        for name, (p, part) in self.parts("night").items():
+            try:
+                if text := part.auto(day) if part.auto else "":
+                    out.append((name, text))
+            except Exception as e:
+                self.failed(p, e)
+        return out
+
     def look(self, name):
         p, part = self.parts("look")[name]
         try:
@@ -342,6 +400,11 @@ def guarded(cls, plugin, registry):
 
 _current = None
 _making = threading.Lock()
+
+
+def options(name):
+    """The settings of a plugin that comes with Aglow, for code that runs without setup()."""
+    return Plugin(place.CODE / "plugins" / name, place.settings().get("plugin", {}).get(name)).options
 
 
 def current():
@@ -441,12 +504,33 @@ def create(name, vault=None, private=(), title=None):
     return d
 
 
+def run(argv):
+    """`aglow <word> …` when the word is no command of Aglow itself."""
+    reg, (word, *rest) = current(), argv
+    commands = reg.parts("command")
+    if word in commands:
+        return commands[word][1].run(rest) or 0
+    if word in reg.installed and word not in reg.on:
+        print(f"{word} is a plugin that is off: aglow plugin on {word}", file=sys.stderr)
+    elif word in reg.problems:
+        print(f"the plugin {word} does not work: {reg.problems[word]}", file=sys.stderr)
+    else:
+        print(f"aglow: there is no command {word}: aglow help", file=sys.stderr)
+    return 1
+
+
+def show_commands():
+    for name, (_, part) in current().parts("command").items():
+        print(f"  aglow {name:<14} {part.about}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="aglow plugin", description="Switch parts of Aglow on and off, and add folders of notes.")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("list")
     for c in ("on", "off"):
         sub.add_parser(c).add_argument("name")
+    sub.add_parser("commands")
     new = sub.add_parser("new")
     new.add_argument("name")
     new.add_argument("--vault", metavar="FOLDER", help="a folder of notes; needs no code")
@@ -465,6 +549,10 @@ def main(argv=None):
             switch(a.name, a.cmd == "on")
             own = a.cmd == "on" and place.CODE not in reg.installed[a.name].folder.parents and (reg.installed[a.name].folder / "plugin.py").exists()
             print(f"{a.name} is {a.cmd}. Start Aglow again to see it." + ("\nIts code runs with all your rights: only use plugins you trust." if own else ""))
+            for x in reg.installed[a.name].missing() if a.cmd == "on" else []:
+                print(f"It wants {x}")
+        elif a.cmd == "commands":
+            show_commands()
         else:
             reg.loaded()
             for n, p in reg.installed.items():
@@ -480,4 +568,4 @@ def main(argv=None):
 if __name__ == "__main__":
     # one copy of this module: a plugin that imports it must see the same registry
     sys.modules["plugins"] = sys.modules["__main__"]
-    sys.exit(main())
+    sys.exit(run(sys.argv[2:]) if sys.argv[1:2] == ["run"] and sys.argv[2:] else main())

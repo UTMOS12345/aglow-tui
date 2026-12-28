@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Aglow TUI — black & white command centre.
 
-Views:  1 dash · 2 schedule · 3 deadlines · 4 maker · 5 the first plugin · 6 agents (live) · 7 inbox · 8 shortcuts · 9 chat · 0 calendar · - notes · = memory
+Views:  1 dash · 2 schedule · 3 deadlines · 4 maker · 5 the first plugin · 6 agents (live) · 7 inbox · 8 shortcuts · 9 chat · 0 calendar · = memory
 Global: space shortcut menu · / brain search · c capture · r refresh · s qwen on/off · h Home.md · ? help · q quit
 Work:   b start the block of now, or end it (done / partly / not, then did · stuck · next) · i one line into the log
         l late: a new plan for the rest of today (you see it first) · j diary, in the evening
@@ -12,7 +12,6 @@ Plates: x tick/untick · a add · d delete · enter open/run   (where it makes s
 Sched:  enter start or end the chosen block (one that is over: write it down) · x only tick it · m today's must-do ★
         u take the last line of the log back (also a new plan) · v list/blocks format · t 24 h / 12 h clock
 Cal:    arrows move the day · , . month back/forward · g today   (★ starred deadline, • deadline, ◦ redo problem)
-Notes:  enter preview · o Obsidian · p PDF · a approve · e other folder · r write again · u public vault · d drop · n convert now
 Memory: enter start today's review (on a question without an answer: write it) · a new card · p new redo problem · e write/rewrite the answer
         s one subject only (list and review), again = the next one · k Qwen checks new answers · o the file in Obsidian
         m 10 minutes more · t time of the reminder · g the graphs
@@ -58,13 +57,12 @@ import night  # noqa: E402
 import firstrun  # noqa: E402
 import place  # noqa: E402
 import plugins  # noqa: E402
-from plate import Plate, mono  # noqa: E402
+from plate import FormScreen, Plate, TextScreen, mono  # noqa: E402
 import search  # noqa: E402
 import calview  # noqa: E402
 import dashlayout as dl  # noqa: E402
 import embed  # noqa: E402
 import fsrs  # noqa: E402
-import convert  # noqa: E402
 import memgraph  # noqa: E402
 import memory  # noqa: E402
 import review  # noqa: E402
@@ -142,51 +140,6 @@ def run_detached(cmd):
 
 
 # ───────────────────────── modal screens ─────────────────────────
-
-class FormScreen(ModalScreen):
-    """Generic small form: fields = [(name, placeholder)]. Returns dict or None."""
-    BINDINGS = [Binding("escape", "cancel", "Cancel")]
-
-    def __init__(self, title, fields):
-        super().__init__()
-        self.title_text, self.fields = title, fields
-
-    def compose(self) -> ComposeResult:
-        with Vertical(classes="modal"):
-            yield Label(f"> {self.title_text}", classes="modal-title")
-            for name, ph in self.fields:
-                yield Input(placeholder=ph, id=f"f_{name}")
-            yield Label("enter: next/save · esc: cancel", classes="hint")
-
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        inputs = list(self.query(Input))
-        i = inputs.index(event.input)
-        if i < len(inputs) - 1:
-            inputs[i + 1].focus()
-        else:
-            self.dismiss({n: self.query_one(f"#f_{n}", Input).value.strip() for n, _ in self.fields})
-
-    def action_cancel(self) -> None:
-        self.dismiss(None)
-
-
-class TextScreen(ModalScreen):
-    BINDINGS = [Binding("escape", "close", "Close"), Binding("q", "close", "Close")]
-
-    def __init__(self, title, body):
-        super().__init__()
-        self.title_text, self.body = title, body
-
-    def compose(self) -> ComposeResult:
-        with Vertical(classes="modal wide"):
-            yield Label(f"> {self.title_text}", classes="modal-title")
-            with VerticalScroll():
-                yield Static(self.body)
-            yield Label("esc: close", classes="hint")
-
-    def action_close(self) -> None:
-        self.dismiss(None)
-
 
 class LeaderScreen(ModalScreen):
     """Shortcut menu: press a key to run it."""
@@ -491,7 +444,8 @@ class SchedulePlate(Plate):
 class CountdownPlate(Plate):
     TITLE = "countdown // deadlines"
     ABOUT = "coming deadlines from the timeline"
-    BINDINGS = [Binding("f", "filter", "Only ⭐")]
+    EMPTY = "No deadlines yet. Press o and write them into the table of\n{file}\nAn example stands in that file."
+    BINDINGS = [Binding("f", "filter", "Only ⭐"), Binding("o", "source", "Open file")]
     only_star = False
 
     def body(self):
@@ -513,8 +467,12 @@ class CountdownPlate(Plate):
             t.add_row(Text(aglow.days_label(d, today), style=style, justify="right"),
                       Text(("≈" if d.approx else "") + d.start.strftime("%b %d"), style=style),
                       Text(("★ " if d.star else "  ") + aglow.shorten(name, 100), style=style))
-        if err:
+        if err and deadlines:
             t.add_row("—", "—", err)
+        self.show_empty(self.app.cfg["paths"]["timeline"])
+
+    def action_source(self) -> None:
+        self.app.open_plan("timeline")
 
     def action_filter(self) -> None:
         self.only_star = not self.only_star
@@ -524,6 +482,8 @@ class CountdownPlate(Plate):
 class MakerPlate(Plate):
     TITLE = "maker // projects"
     ABOUT = "engineering projects and their next action"
+    EMPTY = "No projects yet. Press o and write one line for each into the table of\n{file}\nAn example stands in that file."
+    BINDINGS = [Binding("o", "source", "Open file")]
 
     def body(self):
         yield DataTable(cursor_type="row")
@@ -541,6 +501,10 @@ class MakerPlate(Plate):
             st = "bold" if top else ""
             t.add_row(Text(("★ " if top else "  ") + name, style=st), Text(r["stage"], style=st),
                       Text(aglow.shorten(r["next"], 70), style=st), Text(aglow.shorten(r["expected"], 40), style="dim"))
+        self.show_empty(self.app.cfg["paths"]["maker_dashboard"])
+
+    def action_source(self) -> None:
+        self.app.open_plan("maker_dashboard")
 
 
 class AgentsPlate(Plate):
@@ -780,7 +744,7 @@ class ChatPlate(Plate):
             ("/model [m]", "fast/smart/claude"), ("/claude <task>", "ask Claude Code"), ("/claude-edit", "Claude edits"), ("/review", "Claude review of the diff"),
             ("/sessions", "saved chats"), ("/resume [n]", "reopen a chat"), ("/new", "fresh chat"),
             ("@file  tab", "attach a file"), ("shift+enter", "new line"), ("ctrl+k", "stop reply"), ("ctrl+o", "next model")]
-    LOUD = ("night-", "drafts")        # new signals that he hears about in any view
+    LOUD = ("night-",)        # new signals that he hears about in any view
 
     def body(self):
         with Horizontal(id="chat-wrap"):
@@ -1386,6 +1350,7 @@ class ChatPlate(Plate):
 class InboxPlate(Plate):
     TITLE = "inbox // captures"
     ABOUT = "captured ideas and tasks"
+    EMPTY = "Nothing is waiting. Press a to write something down,\nor type  j buy a bigger servo  in any terminal."
     BINDINGS = [Binding("x", "tick", "Tick"), Binding("a", "add", "Capture")]
 
     def body(self):
@@ -1411,6 +1376,7 @@ class InboxPlate(Plate):
             st = "dim strike" if done else ""
             t.add_row(Text("[x]" if done else "[ ]", style=st), Text(f.stem[5:], style=st),
                       Text(tm, style=st), Text(text, style=st), key=f"{f}::{i}")
+        self.show_empty()
 
     def action_tick(self) -> None:
         key = self.cursor_key()
@@ -1421,238 +1387,11 @@ class InboxPlate(Plate):
         lines = p.read_text(encoding="utf-8").splitlines()
         l = lines[int(idx)]
         lines[int(idx)] = l.replace("- [ ]", "- [x]", 1) if l.startswith("- [ ]") else l.replace("- [x]", "- [ ]", 1)
-        p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        aglow.write_safe(p, "\n".join(lines) + "\n")
         self.app.reload_all()
 
     def action_add(self) -> None:
         self.app.action_capture()
-
-
-def make_output(kind, note):
-    import conv_output
-    return conv_output.make(kind, note)
-
-
-class NotesPlate(Plate):
-    """Note converter: drafts that wait for an OK. Drop files into vault/00_Inbox/convert/."""
-    TITLE = "notes // converter"
-    ABOUT = "note converter: drafts that wait for your OK"
-    BINDINGS = [Binding("enter", "preview", "Preview", show=False), Binding("a", "approve", "Approve"),
-                Binding("e", "folder", "Other folder"), Binding("r", "reject", "Write again"),
-                Binding("o", "obsidian", "Obsidian"), Binding("p", "pdf", "PDF"), Binding("b", "book", "All in one PDF"),
-                Binding("f", "file_book", "File all as one"),
-                Binding("u", "public", "Public vault"), Binding("m", "make", "Summary/cards"),
-                Binding("s", "sync", "Renew PDFs"), Binding("d", "drop", "Drop"),
-                Binding("n", "convert", "Convert now")]
-    working = was_running = False
-
-    def body(self):
-        yield DataTable(cursor_type="row")
-        yield Static(id="notes-info")
-
-    def on_mount(self) -> None:
-        self.table.add_columns("Note", "Type", "Goes to", "Checked", "⚠", "Gaps", "AI")
-        self.reload()
-        self.set_interval(3, self.watch_progress)
-        self.sync_filed(False)                      # filed notes that changed: PDF and copy again, in the background
-
-    def watch_progress(self) -> None:
-        p = convert.progress()
-        if p or self.was_running:
-            if self.was_running and not p:
-                self.reload()
-            self.show_info()
-        self.was_running = bool(p)
-
-    def reload(self) -> None:
-        t, row = self.table, self.table.cursor_row
-        t.clear()
-        self.rows = {f"{j['id']}::{n['n']}": (j, n) for j, n in convert.staged()}
-        for key, (j, n) in self.rows.items():
-            t.add_row(Text(aglow.shorten(n["title"], 46), style="bold"), Text(n.get("type") or "–", style="dim"),
-                      Text(("+ " if n["merge"] else "") + aglow.shorten(n["target"].replace("03_Knowledge/", ""), 34)),
-                      Text(aglow.shorten(n["checked"], 44), style="dim"), str(len(n["disputed"]) or ""),
-                      str(n["gaps"] or ""), str(n["added"] or ""), key=key)
-        if self.rows:
-            t.move_cursor(row=min(row, len(self.rows) - 1))
-        self.show_info()
-
-    def current(self):
-        return self.rows.get(self.cursor_key() or "")
-
-    def show_info(self) -> None:
-        t = Text()
-        cur = self.current()
-        if cur:
-            _, n = cur
-            for c in n["disputed"]:
-                t.append(f"\n ⚠ {convert.readable(c['claim'])}\n", style="bold")
-                t.append(f"   {convert.readable(c.get('note', ''))} ({convert.short_source(c.get('source'))})\n")
-            for w in (n["problems"] + n["warnings"])[:6]:
-                t.append(f" · {mono(w)}\n", style="dim")
-        busy = [j for j in convert.jobs() if j["status"] in convert.OPEN]
-        fresh = convert.fresh_entries()
-        t.append("\n")
-        for j in busy:
-            what = j["status"] + (f" ({j['stage']})" if j["status"] == "running" and j.get("stage") else "")
-            t.append(f" {j['title']}: {what}" + (f": {aglow.shorten(j['error'], 90)}" if j.get("error") else "") + "\n")
-        if fresh:
-            t.append(f" new in the drop folder: {aglow.shorten(', '.join(fresh), 100)}  (n converts now, or wait for the night shift)\n")
-        if not (busy or fresh or self.rows):
-            t.append(" Nothing here. Put photos, PDFs, web pages or notes into vault/00_Inbox/convert/ (one folder = one note).\n")
-        if p := convert.progress():
-            full = p["percent"] * 30 // 100
-            t.append(f" {'█' * full}{'░' * (30 - full)} {p['percent']} %  {aglow.shorten(p['title'], 40)}: {mono(p['what'])}\n", style="bold")
-        t.append(f" Claude tonight: {convert.cc.budget_left('claude_pages')} pages{convert.facts_line()}", style="dim")
-        self.query_one("#notes-info", Static).update(t)
-
-    def on_data_table_row_highlighted(self, event) -> None:
-        self.show_info()
-
-    def on_data_table_row_selected(self, event) -> None:
-        self.action_preview()
-
-    def path(self):
-        cur = self.current()
-        return convert.note_path(*cur) if cur else None
-
-    def action_preview(self) -> None:
-        p = self.path()
-        if p and p.exists():
-            self.app.push_screen(TextScreen(p.stem, RichMarkdown(convert.preview(p.read_text(encoding="utf-8")))))
-
-    def open(self, target) -> None:
-        subprocess.Popen(["xdg-open", str(target)], start_new_session=True,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-    def action_obsidian(self) -> None:
-        from urllib.parse import quote
-        if self.path():
-            self.open("obsidian://open?path=" + quote(str(self.path())))
-
-    def action_pdf(self) -> None:
-        cur = self.current()
-        if cur and cur[1].get("pdf"):
-            self.open(self.path().parent / "pdf" / cur[1]["pdf"])
-        elif cur:
-            self.app.notify("this draft has no PDF (see its warnings)", severity="warning")
-
-    def action_book(self) -> None:
-        cur = self.current()
-        file = ((cur[0].get("book") or {}).get("file") if cur else None) or ""
-        if file and Path(file).is_file():
-            self.open(file)
-        elif cur:
-            self.app.notify("only a notebook with several notes has one PDF for all", severity="warning")
-
-    @work(thread=True, group="notes")
-    def decide(self, fn, *args, **kw) -> None:
-        try:
-            msg, level = fn(*args, **kw), "information"
-        except Exception as e:  # a refusal is shown, never a crash
-            msg, level = str(e), "error"
-        self.app.call_from_thread(self.app.notify, msg, severity=level, timeout=8)
-        self.app.call_from_thread(self.reload)
-
-    def number(self):
-        """The note's number in `aglow convert status` (exact, also when two titles are alike)."""
-        keys = [f"{j['id']}::{n['n']}" for j, n in convert.staged()]
-        key = self.cursor_key()
-        return str(keys.index(key) + 1) if key in keys else None
-
-    def ask(self, title, field, hint, then) -> None:
-        num = self.number()
-        if num:
-            self.app.push_screen(FormScreen(title, [(field, hint)]),
-                                 lambda r: then(num, r[field]) if r is not None else None)
-
-    def action_approve(self) -> None:
-        cur = self.current()
-        if not cur:
-            return
-        n = cur[1]
-        what = f"add to {n['target']}" if n["merge"] else f"file in {n['target']}"
-        extra = f" · {len(n['disputed'])} disputed fact(s) stay marked" if n["disputed"] else ""
-        self.ask(f"{what}?{extra}", "ok", "y = yes",
-                 lambda num, v: self.decide(convert.approve, num) if v.lower() in ("y", "yes") else None)
-
-    def action_file_book(self) -> None:
-        cur = self.current()
-        if not (cur and cur[0].get("notebook")):
-            self.app.notify("only a notebook with several notes can be filed as one", severity="warning")
-            return
-        job = cur[0]
-        bad = sum(len(n["disputed"]) for n in job["notes"])
-        self.app.push_screen(FormScreen(f"file “{job['title']}” as ONE note + PDF + .tex? · {bad} disputed fact(s) stay marked", [("ok", "y = yes"), ("public", "also copy to the public vault? y = yes, empty = no")]),
-                             lambda r: self.decide(self.file_and_publish, job["id"], r["public"].lower() in ("y", "yes"))
-                             if r and r["ok"].lower() in ("y", "yes") else None)
-
-    @staticmethod
-    def file_and_publish(jid, public):
-        done = convert.approve_book(jid)
-        try:
-            return done + ("\n" + convert.publish_book(jid, convert.PUBLIC_BOOKS) if public else "")
-        except Exception as e:
-            return f"{done}\nnot copied to the public vault: {e}"
-
-    @work(thread=True, group="sync", exclusive=True)
-    def sync_filed(self, now) -> None:
-        said = []
-        try:
-            done = convert.sync(log=said.append, now=now)
-        except Exception as e:                      # never stops the dashboard
-            done, said = [], [f"renewing filed notes: {e}"]
-        for line in [f"renewed: {', '.join(done)}"] * bool(done) + [s.strip() for s in said if "!" in s or "tick it" in s or "renewing" in s]:
-            self.app.call_from_thread(self.app.notify, line, timeout=8)
-        if now and not done and not said:
-            self.app.call_from_thread(self.app.notify, "all filed notes are up to date")
-
-    def action_sync(self) -> None:
-        self.sync_filed(True)
-
-    def action_make(self) -> None:
-        def go(r):
-            if r and r["kind"]:
-                kind = next((k for k in ("summary", "cards", "practice") if k.startswith(r["kind"].lower())), r["kind"])
-                self.app.notify(f"making {kind}: the local Qwen needs about a minute")
-                self.decide(make_output, kind, r["note"] or (str(self.path()) if self.path() else ""))
-        self.app.push_screen(FormScreen("make more from a note", [("kind", "summary, cards or practice"), ("note", "which note? empty = the selected draft")]), go)
-
-    def action_folder(self) -> None:
-        self.ask("file in which folder?", "to", "e.g. 03_Knowledge/Physics",
-                 lambda num, v: self.decide(convert.approve, num, to=v) if v else None)
-
-    def action_reject(self) -> None:
-        self.ask("write it again: what should change?", "why", "e.g. keep my order, split into two notes",
-                 lambda num, v: self.decide(convert.reject, num, v) if v else None)
-
-    def action_public(self) -> None:
-        self.ask("copy to the public vault: which numbered folder?", "to", "e.g. 04 Lessons",
-                 lambda num, v: self.decide(convert.approve, num, public=v) if v else None)
-
-    def action_drop(self) -> None:
-        self.ask("throw this draft away? (your originals stay)", "ok", "y = yes",
-                 lambda num, v: self.decide(convert.drop, num) if v.lower() in ("y", "yes") else None)
-
-    def action_convert(self) -> None:
-        if NotesPlate.working:
-            self.app.notify("the converter is already running")
-            return
-        NotesPlate.working = True
-        self.app.notify("converting: this uses Qwen and tonight's Claude budget")
-        self.run_convert()
-
-    @work(thread=True, group="convert")
-    def run_convert(self) -> None:
-        try:
-            done = convert.run_all(log=lambda s: self.app.call_from_thread(self.show_info))
-            msg = f"{sum(len(j['notes']) for j in done if j['status'] == 'ready')} draft(s) ready" if done else "nothing new to convert"
-        except Exception as e:
-            msg = f"converter: {e}"
-        finally:
-            NotesPlate.working = False
-        self.app.call_from_thread(self.app.notify, msg, timeout=10)
-        self.app.call_from_thread(self.reload)
 
 
 class ShortcutsPlate(Plate):
@@ -2152,10 +1891,10 @@ class WorkPlate(Plate):
 PLATES = {"schedule": SchedulePlate, "countdown": CountdownPlate, "maker": MakerPlate,
           "agents": AgentsPlate, "inbox": InboxPlate,
           "shortcuts": ShortcutsPlate, "stats": StatsPlate, "chat": ChatPlate, "calendar": CalendarPlate,
-          "notes": NotesPlate, "memory": MemoryPlate, "repeat": RepeatPlate, "work": WorkPlate}
+          "memory": MemoryPlate, "repeat": RepeatPlate, "work": WorkPlate}
 KEYS = {"dash": "1", "schedule": "2", "countdown": "3", "maker": "4", "agents": "6", "inbox": "7", "shortcuts": "8", "chat": "9",
-        "calendar": "0", "notes": "-", "memory": "="}     # always the same keys, whatever plugins are on
-PLUGIN_KEYS = ["5", *(f"f{n}" for n in range(2, 13))]
+        "calendar": "0", "memory": "="}     # always the same keys, whatever plugins are on
+PLUGIN_KEYS = ["5", "-", *(f"f{n}" for n in range(2, 13))]
 VIEWS = list(KEYS)
 
 
@@ -2365,6 +2104,20 @@ def key_name(key):
     return {"-": "minus", "=": "equals_sign"}.get(key, key)
 
 
+def tab_line(views, active, width):
+    """All views in one line. Too narrow: less space between them, then only the keys and the name of the view he is in."""
+    order = "1234567890-="
+    names = sorted(views.items(), key=lambda x: order.index(x[1]) if x[1] and x[1] in order else 99)
+    for gap, short in ((" ", False), ("", False), ("", True)):
+        t = Text()
+        for v, key in names:
+            word = key if short and key and v != active else f"{key}:{v}" if key else v
+            t.append(f" {word} ", style="reverse bold" if v == active else "").append(gap)
+        if len(t.plain.rstrip()) <= width:
+            break
+    return t
+
+
 # ───────────────────────── app ─────────────────────────
 
 class AglowApp(App):
@@ -2385,10 +2138,10 @@ class AglowApp(App):
     Plate { border: solid #3a3a3a; height: 1fr; padding: 0 1; background: #000000; }
     Plate:focus-within { border: heavy #ffffff; }
     .plate-title { color: #ffffff; text-style: bold; margin-bottom: 0; }
+    .empty { color: #999999; height: auto; padding: 1 1 1 1; }
     .cal-grid { width: 34; }
     CalendarPlate.stacked Horizontal { layout: vertical; }
     CalendarPlate.stacked .cal-grid { height: auto; margin-bottom: 1; }
-    #notes-info { height: auto; max-height: 14; }
     #memory-info { height: auto; max-height: 70%; }
     .memory-top { height: 1; margin-bottom: 1; }
     .memory-list { width: 3fr; }
@@ -2472,13 +2225,18 @@ class AglowApp(App):
         self.conf = load_json(CONF, None) or json.loads(json.dumps(DEFAULTS))
         self.plates, self.views = dict(PLATES), dict(KEYS)       # with those of the plugins
         self.plugins = plugins.current()
-        free = iter(PLUGIN_KEYS)
-        for name, (panel, cls) in self.plugins.panels().items():
+        panels = self.plugins.panels()
+        wishes = {}                                              # {key: plugin}: who asks first gets it
+        for name, (panel, _) in panels.items():
+            if panel.view and panel.key in PLUGIN_KEYS:
+                wishes.setdefault(panel.key, name)
+        free = iter([k for k in PLUGIN_KEYS if k not in wishes])
+        for name, (panel, cls) in panels.items():
             self.plates[name] = cls
             if panel.view:
-                self.views[name] = next(free, "")
+                self.views[name] = panel.key if wishes.get(panel.key) == name else next(free, "")
                 if self.views[name]:
-                    self.bind(self.views[name], f"view('{name}')", description=name, show=False)
+                    self.bind(key_name(self.views[name]), f"view('{name}')", description=name, show=False)
         self.conf["dashboard"], self.conf_problems = dl.load(self.conf, self.plates)
         self.conf_problems += [f"plugin {n}: {why}" for n, why in self.plugins.problems.items()]
         self.conf.pop("plates", None)            # the old 2x2 setting, now part of "dashboard"
@@ -2626,12 +2384,10 @@ class AglowApp(App):
             t.append(" CUSTOMIZE ", style="reverse bold")
             self.query_one("#tabs", Static).update(t.append(f" {Dashboard.HINT}"))
             return
-        order = "1234567890-="
-        for v, key in sorted(self.views.items(), key=lambda x: order.index(x[1]) if x[1] and x[1] in order else 99):
-            label = f" {key}:{v} " if key else f" {v} "
-            t.append(label, style="reverse bold" if v == self.view else "")
-            t.append(" ")
-        self.query_one("#tabs", Static).update(t)
+        self.query_one("#tabs", Static).update(tab_line(self.views, self.view, self.size.width - 2))
+
+    def on_resize(self, event) -> None:
+        self.call_after_refresh(lambda: self.query("#tabs") and self.update_tabs())         # then the new size counts
 
     def tick(self):
         today = date.today()
@@ -2711,6 +2467,14 @@ class AglowApp(App):
             self.call_from_thread(lambda: [p.reload() for p in self.query(AgentsPlate)])
 
     # ---------- actions ----------
+
+    def open_plan(self, name):
+        """The file of a panel in his editor. It must be there: xdg-open says nothing about a missing one."""
+        f = self.cfg["paths"][name]
+        if f.exists():
+            review.open_file(f, obsidian=False)
+        else:
+            self.notify(f"{aglow.place.nice(f)} is not there yet: run  aglow setup  in a terminal", severity="warning")
 
     def action_view(self, name: str) -> None:
         dash = self.query_one(Dashboard)
@@ -2889,7 +2653,7 @@ class AglowApp(App):
 
     def action_home(self) -> None:
         home = self.cfg["paths"]["vault"] / "Home.md"
-        home.write_text(aglow.build_home(self.cfg, date.today()), encoding="utf-8")
+        aglow.write_safe(home, aglow.build_home(self.cfg, date.today()))
         aglow.write_daily(self.cfg, date.today())
         self.notify("Home.md + daily note updated")
 

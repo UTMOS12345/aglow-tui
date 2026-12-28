@@ -114,7 +114,7 @@ You are a careful coding agent in this folder. Paths may be relative to it.
 - For big jobs (many files, long runs) offer a worker instead (background)."""
 OWN_CODE = """
 - This is a COPY of Aglow's own program. The code is in system/: tui.py (screens), assistant.py (you), control.py (your tools), aglow.py (plans, daily
-  notes), memory.py (cards), convert.py (converter), night.py, worker.py. Follow the style of the file. Add a test in system/test_<name>.py.
+  notes), memory.py (cards), night.py, worker.py, plugins/ (parts that can be switched off, see docs/plugins.md). Follow the style of the file. Add a test in system/test_<name>.py.
 - When it works: aglow_code check, then aglow_code merge. Nothing reaches the real Aglow before that."""
 
 ASK_CLAUDE = {"name": "ask_claude", "description": ("Hand a hard task to Claude Code (smarter, uses his Claude limits; he approves first). "
@@ -854,7 +854,7 @@ class Assistant:
             return None if (a.get("command") or "").strip() else "empty command"
         if name == "ask_claude":
             return None if (a.get("task") or "").strip() else "empty task"
-        if name not in control.NAMES:
+        if name not in control.names():
             return f"there is no tool {name}. Tools: {', '.join(t['name'] for t in self.tools())}"
         return self.control.problem(name, a)
 
@@ -1018,4 +1018,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (RuntimeError, OSError) as e:                 # no local model, or it can't start
+        sys.exit(f"aglow: {e}")

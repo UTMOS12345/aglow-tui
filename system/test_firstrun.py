@@ -231,20 +231,20 @@ class RefuseTest(Base):
 
 class InterviewTest(Base):
     def test_enter_everywhere(self):
-        code, said = self.run_it(answers=["", "", "", "", ""])          # folder, notes, goal, ib, make it
+        code, said = self.run_it(answers=["", "", "", "", "", ""])          # folder, notes, goal, converter, ib, make it
         self.assertEqual((code, self.left), (0, []), said)
         self.assertTrue((self.home / "aglow-notes/vault/00_Inbox").is_dir())
         self.assertEqual(place.own_settings(), {})
 
     def test_everything_answered_with_mistakes(self):
         (self.home / "old/diary").mkdir(parents=True)
-        code, said = self.run_it(answers=["~", "~/notes", "~/oldd", "~/old", "dairy", "diary", "Fair", "someday", "2099-01-02", "y", "y"])
+        code, said = self.run_it(answers=["~", "~/notes", "~/oldd", "~/old", "dairy", "diary", "Fair", "someday", "2099-01-02", "n", "y", "y"])
         self.assertEqual((code, self.left), (0, []), said)
         self.assertEqual(place.own_settings(), {"notes": {"folder": "~/notes"}, "home": {"goal": "Fair"}, "plugins": {"on": ["ib", "old"]}})
         self.assertEqual(plugins.Registry(["old"]).private(), [self.home / "old/diary"])
 
     def test_no_and_stopping_change_nothing(self):
-        for answers in (["", "", "", "", "n"], ["", ""], [""] * 4):
+        for answers in (["", "", "", "", "", "n"], ["", ""], [""] * 5):
             with self.subTest(answers):
                 code, said = self.run_it(answers=answers)
                 self.assertEqual((code, self.files()), (1, {}))

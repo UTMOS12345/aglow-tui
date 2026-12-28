@@ -75,7 +75,7 @@ def _b(about):
     return {"type": "boolean", "description": about}
 
 
-VIEWS_TEXT = "today | day | work | history | deadlines | projects | physics | inbox | cards | drafts | night | workers | shortcuts | dashboard | health | changes"
+VIEWS_TEXT = "today | day | work | history | deadlines | projects | physics | inbox | cards | night | workers | shortcuts | dashboard | health | changes"
 TOOLS = [
     {"name": "recall", "description": (
         "Search his whole second brain (vault, plans, projects, daily notes, old chats) by "
@@ -93,7 +93,7 @@ TOOLS = [
      "parameters": _obj("pattern", pattern=_s(), path=_s(), glob=_s("optional file filter, e.g. *.py"))},
     {"name": "look", "description": (
         "The live state of Aglow. today = now, plan, focus, what waits. day = schedule, plan and log of any date. work = planned and real hours, next steps. history = what he did from since to until. "
-        "cards = spaced repetition. drafts = converted notes that wait. changes = what you changed (for undo)."),
+        "cards = spaced repetition. changes = what you changed (for undo)."),
      "parameters": _obj("what", what=_s("", *VIEWS_TEXT.split(" | ")), date=_s("YYYY-MM-DD, today, tomorrow, yesterday"),
                         since=_s("for history"), until=_s("for history"), n=_i("how many, for deadlines"))},
     {"name": "plan", "description": "Your step checklist for a task with 3 or more steps. Send all steps every time; done = numbers of finished steps.",
@@ -134,21 +134,16 @@ TOOLS = [
     {"name": "shortcut", "description": "The shortcut menu (space + key): run one, add one (key = 1 free character, cmd from search_apps, websites: xdg-open https://…), remove one.",
      "parameters": _obj("action", action=_s("", "run", "add", "remove"), key=_s("one character"), label=_s(), cmd=_s("shell command"))},
     {"name": "open", "description": (
-        "Show him something: a view of Aglow (dash, schedule, countdown, maker, agents, inbox, shortcuts, calendar, notes, memory), 'review' = start today's cards, "
+        "Show him something: a view of Aglow (dash, schedule, countdown, maker, agents, inbox, shortcuts, calendar, memory), 'review' = start today's cards, "
         "a note (opens in Obsidian), or a web address."),
      "parameters": _obj("what", what=_s())},
-    {"name": "dashboard", "description": "Add or remove a panel of the dashboard (schedule, countdown, maker, calendar, stats, inbox, agents, shortcuts, notes, repeat, …), or put the standard layout back.",
+    {"name": "dashboard", "description": "Add or remove a panel of the dashboard (schedule, countdown, maker, calendar, stats, inbox, agents, shortcuts, repeat, …), or put the standard layout back.",
      "parameters": _obj("action", action=_s("", "add", "remove", "reset"), panel=_s())},
     {"name": "system", "description": (
         "refresh = renew Home.md and the daily brief. "
         "deadlines_file = renew the calendar file. reindex = search index. broken_links = check [[links]]. reminder = time of the cards reminder (value HH:MM or off). "
         "stop_qwen = free the graphics memory after this chat."),
      "parameters": _obj("action", action=_s("", "refresh", "deadlines_file", "reindex", "broken_links", "reminder", "stop_qwen"), value=_s())},
-    {"name": "convert", "description": (
-        "The note converter. start = convert the files in the drop folder. approve = file a draft (note = title or number from look drafts). reject = write it again (reason). "
-        "drop = throw a draft away. make = summary, cards or practice questions from a note (kind)."),
-     "parameters": _obj("action", action=_s("", "start", "approve", "reject", "drop", "make"), note=_s(), folder=_s("for approve"), reason=_s("for reject"),
-                        kind=_s("for make", "summary", "cards", "practice"))},
     {"name": "night", "description": (
         "The night shift. add = queue a task: 'ask :: <prompt>', 'ask <files> :: <prompt>', 'summarize <files> :: <focus>', "
         "'work <git folder> run :: <task with a done-when>'. remove = take a queued task out. start / stop the shift."),
@@ -163,10 +158,10 @@ TOOLS = [
     {"name": "undo", "description": "Take back your last change (or the last n).", "parameters": _obj(n=_i("default 1"))},
 ]
 NAMES = {t["name"] for t in TOOLS}
-VIEW_NAMES = ("dash", "schedule", "countdown", "maker", "agents", "inbox", "shortcuts", "chat", "calendar", "notes", "memory", "review")
+VIEW_NAMES = ("dash", "schedule", "countdown", "maker", "agents", "inbox", "shortcuts", "chat", "calendar", "memory", "review")
 SAME_VIEW = {"dashboard": "dash", "home": "dash", "deadlines": "countdown", "projects": "maker", "workers": "agents", "night": "agents",
-             "cards": "memory", "drafts": "notes", "converter": "notes", "day": "schedule", "month": "calendar"}
-WAITS = {"make": "Qwen reads the note, about a minute", "check": "running all tests, about a minute"}
+             "cards": "memory", "day": "schedule", "month": "calendar"}
+WAITS = {"check": "running all tests, about a minute"}
 
 
 def tools():
@@ -178,10 +173,22 @@ def tools():
             if name not in by[tool]["parameters"]["properties"][key]["enum"]:        # Aglow's own names can't be replaced
                 by[tool]["parameters"]["properties"][key]["enum"].append(name)
                 by[tool]["description"] += f" {part.about if part.about.startswith(name) else f'{name} = {part.about}'}."
+    for name, (_, part) in reg.parts("tool").items():
+        if name not in by:
+            out.append({"name": name, "description": part.about, "parameters": part.parameters})
     by["schedule"]["parameters"]["properties"]["source"]["enum"] = list(sources())
     if extra := [n for n in views() if n not in VIEW_NAMES]:
         by["open"]["description"] += f" More views: {', '.join(extra)}."
     return out
+
+
+def plugin_tool(name):
+    """The tool of a plugin with this name, or None. Aglow's own tools can't be replaced."""
+    return None if name in NAMES else plugins.current().parts("tool").get(name)
+
+
+def names():
+    return {*NAMES, *plugins.current().names("tool")}
 
 
 def sources():
@@ -200,7 +207,8 @@ def view_name(name):
 def waits(action):
     """What the screen says while a slow action runs, or ""."""
     extra = plugins.current().parts("action")
-    return WAITS.get(action) or (extra[action][1].wait if action in extra else "")
+    by_tool = next((t.wait[action] for _, t in plugins.current().parts("tool").values() if action in t.wait), "")
+    return WAITS.get(action) or (extra[action][1].wait if action in extra else by_tool)
 
 
 def level(name, a, control=None):
@@ -225,8 +233,6 @@ def level(name, a, control=None):
         if action in (extra := plugins.current().parts("action")):
             return extra[action][1].level
         return ASK if action == "reminder" else DO if action != "broken_links" else LOOK
-    if name == "convert":
-        return DO if action == "make" else ASK if action == "approve" else HARD
     if name == "night":
         return ASK if action in ("start", "stop") or (a.get("task") or "").lstrip("- []").startswith("work") else DO
     if name == "worker":
@@ -237,6 +243,9 @@ def level(name, a, control=None):
         return ASK if action == "late" else DO
     if name in ("capture", "inbox", "daily", "card", "remember", "forget", "undo"):
         return DO
+    if found := plugin_tool(name):
+        said = found[1].level(a) if callable(found[1].level) else found[1].level
+        return said if said in plugins.LEVELS else HARD
     return HARD
 
 
@@ -439,8 +448,7 @@ class Journal:
             if now == after:
                 plan.append((p, before))
             elif now is not None and before is not None and after is not None:
-                import convert
-                mixed = convert.three_way(now.encode(), after.encode(), before.encode())      # keep what he wrote since then
+                mixed = aglow.three_way(now.encode(), after.encode(), before.encode())      # keep what he wrote since then
                 if mixed is None:
                     raise Refused(f"{p.name} changed in the same place since then, so “{e['what']}” stays")
                 plan.append((p, mixed.decode()))
@@ -536,15 +544,15 @@ class Control:
         if root not in p.parents:
             raise Refused(f"{short(p)} is not in the vault. The hubs (his plan folders) are read-only for me")
         rel = p.relative_to(root)
-        top = rel.parts[0]
+        top, own = rel.parts[0], plugins.current().parts("file")
         for test, why in [
                 (rel.as_posix() == "Home.md", "Home.md is generated: use system refresh"),
                 (rel.as_posix() == MEMORY_NAME, "use remember and forget for your memory"),
                 (rel.as_posix() == "99_System/Night queue.md", "use the night tool for the queue"),
                 (rel.as_posix().startswith("02_Areas/Memory/"), "cards are changed with the card tool; he writes the answers himself in view ="),
                 (top == "01_Daily", "use the daily tool for daily notes"),
-                (rel.as_posix().startswith("00_Inbox/converted"), "a draft of the converter: use convert, or he edits it himself"),
-                (top == "99_System" and rel.as_posix() != "99_System/Converter rules.md", "99_System belongs to the program"),
+                *((rel.is_relative_to(f), why) for f, (_, (_, why)) in own.items() if why),
+                (top == "99_System" and not any(rel == Path(f) for f, (_, (_, why)) in own.items() if not why), "99_System belongs to the program"),
                 (top.startswith(".") or "_export" in rel.parts or "_study" in rel.parts, "that folder is generated"),
                 (p.suffix != ".md", "I only write .md notes in the vault")]:
             if test:
@@ -595,9 +603,21 @@ class Control:
     def problem(self, name, a):
         """None, or why this call can't work (told to the model instead of bothering him)."""
         try:
+            if found := plugin_tool(name):
+                return self.of_plugin(found[0], found[1].check, self, a) if found[1].check else None
             return getattr(self, f"_check_{name}", lambda a: None)(a)
         except Refused as e:
             return str(e)
+
+    @staticmethod
+    def of_plugin(p, fn, *args):
+        """Run a function of a plugin. Whatever goes wrong in it is a refusal with its name, never a crash of the chat."""
+        try:
+            return fn(*args)
+        except Refused:
+            raise
+        except Exception as e:
+            raise Refused(f"{p.title}: {e or type(e).__name__}") from e
 
     def _check_schedule(self, a):
         if a.get("action") == "add":
@@ -631,7 +651,7 @@ class Control:
 
     def _check_night(self, a):
         if a.get("action") == "add":
-            m = night.TASK.match("- [ ] " + (a.get("task") or "").removeprefix("- [ ] "))
+            m = night.match("- [ ] " + (a.get("task") or "").removeprefix("- [ ] "))
             return night.check(m[1], m[2]) if m else \
                 "bad format; use 'ask :: ...', 'ask <files> :: ...', 'summarize <files> :: ...' or 'work <repo> run :: ...'"
         if a.get("action") == "remove":
@@ -730,17 +750,6 @@ class Control:
         if a.get("action") == "file":
             self.writable(self.find(a.get("note")))
 
-    def _check_convert(self, a):
-        if a.get("action") in ("approve", "reject", "drop"):
-            import convert
-            import conv_common
-            try:
-                convert.find_note(a.get("note") or "")
-            except conv_common.Refused as e:
-                return str(e)
-        if a.get("action") == "make" and not (a.get("note") and a.get("kind")):
-            return "make needs a note and a kind (summary, cards or practice)"
-
     def _check_dashboard(self, a):
         if a.get("action") in ("add", "remove") and not a.get("panel"):
             return "which panel?"
@@ -803,9 +812,6 @@ class Control:
             "open": lambda: f"open {a.get('what')}",
             "dashboard": lambda: f"dashboard: {act} {a.get('panel') or ''}".strip(),
             "system": lambda: {**{n: part.about for n, (_, part) in plugins.current().parts("action").items()}, "reminder": f"cards reminder at {a.get('value')}"}.get(act, f"system: {act}"),
-            "convert": lambda: {"start": "convert the drop folder now (uses Qwen and tonight's Claude pages)", "approve": f"file the draft “{a.get('note')}”" + (f" in {a['folder']}" if a.get("folder") else ""),
-                                "reject": f"write “{a.get('note')}” again: {a.get('reason') or 'no reason'}", "drop": f"throw the draft “{a.get('note')}” away (originals stay)",
-                                "make": f"{a.get('kind')} from {a.get('note')}"}.get(act, "convert"),
             "night": lambda: {"add": f"queue for tonight: {a.get('task')}", "remove": f"take out of the night queue: {a.get('task')}",
                               "start": f"start the night shift now (until {a.get('until') or night.NIGHT['until']})"}.get(act, "stop the night shift"),
             "worker": lambda: {"start": f"start a worker in {a.get('folder')}{' (can run commands)' if a.get('allow_run') else ''}: {a.get('task')}",
@@ -814,7 +820,15 @@ class Control:
                                    "merge": "bring the tested change into Aglow (git merge; restart the dashboard after it)",
                                    "drop": "throw the copy of Aglow's code and its changes away"}.get(act, "Aglow's code"),
             "undo": lambda: f"undo the last {a.get('n') or 1} change(s)",
-        }.get(name, lambda: f"{name} {a}")()
+        }.get(name, lambda: self.describe_plugin(name, a))()
+
+    @staticmethod
+    def describe_plugin(name, a):
+        found = plugin_tool(name)
+        try:
+            return found[1].describe(a) if found and found[1].describe else f"{name} {a}"
+        except Exception:
+            return f"{name} {a}"
 
     def detail(self, name, a):
         """More for the y/n box: a diff, or the text."""
@@ -837,6 +851,8 @@ class Control:
     # ---------- run ----------
 
     def run(self, name, a):
+        if found := plugin_tool(name):
+            return str(self.of_plugin(found[0], found[1].run, self, a) or "done")
         fn = getattr(self, f"_{name}", None)
         if name not in NAMES or fn is None:
             return f"unknown tool {name}"
@@ -978,12 +994,6 @@ class Control:
                 for key, text, ask in found or []:
                     add(f"{p.name}-{key}", text, ask)
 
-        def drafts():
-            import convert
-            n = len(convert.staged())
-            if n:
-                add("drafts", f"{n} converted note{'s wait' if n > 1 else ' waits'} for your OK", "Which converted drafts wait, and is something disputed in them?")
-
         def cards():
             p = memory.plan(cfg)
             if p.words:
@@ -1007,7 +1017,7 @@ class Control:
         if rest:                                   # no nagging, but a deadline of today or tomorrow is still said
             safe(deadlines)
             return [Signal("rest", "rest day: nothing to do today", "")] + out
-        for fn in (forgotten, deadlines, report, focus, added, cards, drafts, inbox, evening):
+        for fn in (forgotten, deadlines, report, focus, added, cards, inbox, evening):
             safe(fn)
         return out
 
@@ -1146,10 +1156,6 @@ class Control:
         if p.stuck:
             out += ["forgotten again and again, he should rewrite them:", *(f"- {c.q}" for c in p.stuck[:5])]
         return "\n".join(out) + f"\nall cards: {sum(c.kind != 'problem' for c in p.all)}, redo problems: {sum(c.kind == 'problem' for c in p.all)}. He reviews in view = (open review)."
-
-    def see_drafts(self, a):
-        import convert
-        return convert.status()
 
     def see_night(self, a):
         reports = sorted((self.vault / "00_Inbox").glob("night-*.md"))
@@ -1561,7 +1567,8 @@ class Control:
     def _system(self, a):
         act, cfg = a["action"], self.ctx.cfg
         if act in (extra := plugins.current().parts("action")):
-            return str(extra[act][1].run(self, a.get("value") or "") or "done")
+            p, part = extra[act]
+            return str(self.of_plugin(p, part.run, self, a.get("value") or "") or "done")
         if act == "refresh":
             with self.change("renew Home.md and the daily brief") as c:
                 c.file(self.vault / "01_Daily" / f"{date.today().isoformat()}.md")
@@ -1592,29 +1599,7 @@ class Control:
             return "Qwen stops in 20 seconds and starts again with the next message"
         raise Refused(f"no system action {act}")
 
-    # ----- converter, night, workers, code
-
-    def _convert(self, a):
-        import convert
-        import conv_common
-        act = a["action"]
-        try:
-            if act == "start":
-                n = len(convert.fresh_entries()) + len(convert.queue())
-                if not n:
-                    return f"nothing new in {short(convert.cc.DROP)}"
-                subprocess.Popen([sys.executable, "-I", str(aglow.ROOT / "convert.py")], start_new_session=True, stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                return f"the converter works on {n} job(s) in the background; he gets a notification when drafts are ready (view -)"
-            if act == "make":
-                import conv_output
-                return conv_output.make(a["kind"], a["note"])
-            said = {"approve": lambda: convert.approve(a["note"], a.get("folder")), "reject": lambda: convert.reject(a["note"], a.get("reason") or ""),
-                    "drop": lambda: convert.drop(a["note"])}[act]()
-        except conv_common.Refused as e:
-            raise Refused(str(e)) from None
-        self.ctx.reload_all()
-        return said
+    # ----- night, workers, code
 
     def _night(self, a):
         act = a["action"]

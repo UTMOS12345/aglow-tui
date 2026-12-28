@@ -70,9 +70,14 @@ class Copy:
     def tested(self):
         return self.passed is not None and self.passed == self.tree()
 
+    @staticmethod
+    def words(file):
+        """What `python -m unittest` needs for a test file; the tests of a plugin stand in its own folder."""
+        return file.stem if file.parent.name == "system" else f"discover -s plugins/{file.parents[1].name}/tests -p {file.name}"
+
     def check(self, cancelled=lambda: False):
         tree = self.tree()
-        files = sorted((self.folder / "system").glob("test_*.py"), key=lambda f: -f.stat().st_size)
+        files = sorted([*(self.folder / "system").glob("test_*.py"), *(self.folder / "system/plugins").glob("*/tests/test_*.py")], key=lambda f: -f.stat().st_size)
         if not files:
             raise Refused("no tests found in system/")
         python, reads = "python3", []
@@ -86,7 +91,8 @@ class Copy:
             if cancelled():
                 return 1, "stopped by him"
             # each file in its own process: one file's fakes can't break another one
-            cmd = f"export HOME=$(mktemp -d); cd system && {python} -W ignore -m unittest {file.stem} 2>&1 | tail -n 40"       # /tmp of the sandbox: nothing they write stays
+            where = f"{python} -W ignore -m unittest {self.words(file)}"
+            cmd = f"export HOME=$(mktemp -d); cd system && {where} 2>&1 | tail -n 40"       # /tmp of the sandbox: nothing they write stays
             try:
                 r = subprocess.run(worker.sandbox_cmd(cmd, job), capture_output=True, text=True, timeout=LIMIT)
             except subprocess.TimeoutExpired:
@@ -102,7 +108,7 @@ class Copy:
             left = git(self.folder, "diff", "--name-only", tree, self.tree()).splitlines()
             return f"the tests passed, but they changed files in the copy: {', '.join(left[:6])}. Tests must write into a temp folder; remove these files, then check again"
         self.passed = tree
-        self.untested = sorted(f.stem for f, (_, out) in zip(files, results) if re.search(r"Ran 0 tests", out))
+        self.untested = sorted(self.words(f) for f, (_, out) in zip(files, results) if re.search(r"Ran 0 tests", out))
         return f"{'all ' * (not self.untested)}{n} tests passed\n{self.stat()}{self.gap()}"
 
     def gap(self):
@@ -110,7 +116,7 @@ class Copy:
         if not self.untested:
             return ""
         return (f"\nNOT tested, these can't run in the sandbox: {', '.join(self.untested)}. After the merge: "
-                f"cd {MAIN}/system && python3 -m unittest {' '.join(self.untested)}")
+                f"cd {MAIN}/system && " + " && ".join(f"python3 -m unittest {x}" for x in self.untested))
 
     def merge(self):
         if not self.tested():

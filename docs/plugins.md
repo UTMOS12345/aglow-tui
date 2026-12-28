@@ -105,9 +105,13 @@ After `aglow plugin on water` it has a screen (key 5 if it is the first plugin, 
 
 | Call | What it adds |
 |---|---|
-| `api.panel(file, cls, name="", view=True, aliases=(), **given)` | a panel, class `cls` in `<file>.py`; `view=True` gives it a screen and a key; `given` become attributes of the class |
+| `api.panel(file, cls, name="", view=True, aliases=(), key="", **given)` | a panel, class `cls` in `<file>.py`; `view=True` gives it a screen and a key (`key`: the one it would like, `5`, `-` or `f2` to `f12`); `given` become attributes of the class |
 | `api.look(run, about, name="")` | something the chat can look at: `run()` → text |
 | `api.action(name, run, about, level="ask", wait="")` | something the chat can do: `run(control, value)` → what happened |
+| `api.tool(run, about, parameters, level="ask", check=None, describe=None, wait=None, name="")` | a tool of its own for the chat, when one value is not enough: `run(control, args)` → what happened |
+| `api.command(run, about, name="")` | a command for the terminal, `aglow <name> …`: `run([words])` |
+| `api.night(run, about, auto=None, name="")` | a task for the night shift: `run(stop, say)` → (worked, short result, report); `auto(day)` → what waits, then it is queued by itself |
+| `api.vault_file(path, why="")` | a file in `99_System` that the chat may edit; with `why`: a folder where it may not write |
 | `api.source(run, area, words="", name="")` | a schedule block can show `run(day)` → text; its hours count for `area` |
 | `api.signal(run)` | what waits for you: `run(now)` → `[(key, text, message for the chat)]` |
 | `api.home(run)`, `api.brief(run)`, `api.week(run)` | lines of Markdown in `Home.md`, the daily brief, the weekly numbers: `run(day)` → list |
@@ -145,4 +149,22 @@ A mistake in a plugin does not stop Aglow. A panel shows its error in its own pl
 
 `api = 1` is the version of these rules. It only grows when old plugins would stop working.
 
-A bigger example to read: `system/plugins/ib/` (a screen, an update script, lines in the notes).
+## Programs and packages it needs
+
+```toml
+[needs]
+programs = ["pandoc", "tesseract"]
+packages = ["sympy"]
+install = "uv sync --extra convert"      # how to get the packages
+```
+
+`aglow plugin on` and `aglow doctor` say what is missing. The plugin still starts: maybe it works without some of them.
+
+## Tests
+
+Put them into a folder `tests` in the plugin. `python run_tests.py water` runs them for a plugin in `system/plugins/`.
+
+## Bigger examples to read
+
+- `system/plugins/ib/`: a screen, an update script, lines in the notes.
+- `system/plugins/convert/`: the note converter, 15,000 lines behind one small `plugin.py`: a screen, a command, a tool, a task for the night.

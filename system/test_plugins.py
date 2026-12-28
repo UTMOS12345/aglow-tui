@@ -13,6 +13,7 @@ from unittest import mock
 
 import aglow
 import control
+import night
 import place
 import plugins
 import qwen
@@ -136,7 +137,8 @@ class RegistryTest(Base):
     def test_words_of_aglow_are_reserved(self):
         names = {*control.VIEW_NAMES, *control.SAME_VIEW, *control.VIEWS_TEXT.split(" | "), *control.SOURCES}
         system = next(t for t in control.TOOLS if t["name"] == "system")["parameters"]["properties"]["action"]["enum"]
-        names |= {a.split("_")[0] for a in system if a not in ("deadlines_file",)}
+        names |= {a.split("_")[0] for a in system if a not in ("deadlines_file",)} | {n for n in control.NAMES if "_" not in n} | set(night.KINDS)
+        names |= set(re.findall(r'"\$1" = (\w+)', (place.CODE / "bin/aglow").read_text()))
         self.assertEqual(names - plugins.RESERVED, set())
 
     def test_the_ones_that_come_with_aglow_are_fine(self):
@@ -149,7 +151,7 @@ class RegistryTest(Base):
     def test_the_core_names_no_plugin(self):
         known = "|".join(d.name for d in (place.CODE / "plugins").iterdir() if (d / "plugin.toml").exists())
         for f in place.CODE.glob("*.py"):
-            if not f.name.startswith(("test_", "conv")) and f.name not in ("plugins.py", "world.py"):
+            if not f.name.startswith("test_") and f.name not in ("plugins.py", "world.py"):
                 self.assertIsNone(re.search(rf"""aglow_plugin_|["']({known})(_\w+)?["']""", f.read_text()), f.name)
 
 
@@ -307,6 +309,19 @@ class ScreenTest(Base, unittest.IsolatedAsyncioTestCase):
             self.assertIn("x was pressed", self.use(app.plugins).problems["hello"])
             self.assertIn("is on", await app.ui_dashboard("add", "hello"))
 
+    async def test_a_key_that_the_plugin_would_like(self):
+        for name, key in (("one", ""), ("two", "f3"), ("three", "f3"), ("four", "1")):          # "1" belongs to Aglow
+            self.make(name, code=f"def setup(api):\n    api.panel('panel', 'Hello', key={key!r})\n", panel=PANEL)
+        app = self.app(self.reg("one", "two", "three", "four"))
+        async with app.run_test(size=(150, 45)) as pilot:
+            self.assertEqual([app.views[n] for n in ("one", "two", "three", "four")], ["5", "f3", "-", "f2"])
+            await pilot.press("f3")
+            await pilot.pause()
+            self.assertEqual(app.view, "two")
+            await pilot.press("minus")
+            await pilot.pause()
+            self.assertEqual(app.view, "three")
+
     async def test_a_panel_that_cannot_reload_or_load(self):
         self.make("hello", code=GOOD.replace('text="given"', 'text="broken"'), data='TEXT = ""\n', panel=PANEL)
         self.make("worse", code="def setup(api):\n    api.panel('nothing', 'X')\n")
@@ -325,6 +340,94 @@ class ScreenTest(Base, unittest.IsolatedAsyncioTestCase):
                 await pilot.press(key)
                 await pilot.pause()
                 self.assertEqual(app.view, view)
+
+
+DEEP = '''
+def setup(api):
+    def wave(control, a):
+        if a["action"] == "crash":
+            raise OSError("no hand")
+        return f"waved at {a['who']}"
+
+    def tonight(day):
+        if api.options.get("tired"):
+            raise ValueError("too tired")
+        return "3 friends"
+    api.tool(wave, "Wave at somebody.", {"action": ["wave", "crash", "send"], "who": "a name"}, check=lambda control, a: None if a.get("who") else "who?",
+             level=lambda a: "do" if a["action"] == "wave" else "hard" if a["action"] == "send" else "nonsense", describe=lambda a: f"wave at {a['who']}", wait={"send": "sending"})
+    api.command(lambda words: print("hi", *words), "says hi")
+    api.night(lambda stop, say: (not stop(), "waved", "# Report"), "waves at night", auto=tonight)
+    api.vault_file("99_System/Friends.md")
+    api.vault_file("00_Inbox/friends", "these belong to the waving plugin")
+'''
+
+
+class DeepTest(Base):
+    """What a big plugin needs: a tool of its own, a command, a task for the night, files in the vault."""
+
+    def setUp(self):
+        super().setUp()
+        self.make("hello", code=DEEP)
+        self.w = World(self)
+        self.c = self.w.control()
+
+    def test_a_tool(self):
+        self.use(self.reg("hello"))
+        schema = next(t for t in control.tools() if t["name"] == "hello")["parameters"]
+        self.assertEqual((schema["required"], schema["properties"]["action"]["enum"][0], schema["properties"]["who"]["description"]), (["action"], "wave", "a name"))
+        call = {"action": "wave", "who": "Ana"}
+        self.assertEqual((self.c.problem("hello", call), self.c.run("hello", call), self.c.describe("hello", call)), (None, "waved at Ana", "wave at Ana"))
+        self.assertEqual(self.c.problem("hello", {"action": "wave"}), "who?")
+        self.assertEqual([control.level("hello", {"action": a}) for a in ("wave", "send", "crash")], [control.DO, control.HARD, control.HARD])
+        with self.assertRaisesRegex(control.Refused, "Hello: no hand"):
+            self.c.run("hello", {"action": "crash", "who": "Ana"})
+        self.assertIn("hello", control.names())
+        self.assertEqual(control.waits("send"), "sending")
+
+    def test_off_means_gone(self):
+        self.use(self.reg())
+        self.assertNotIn("hello", control.names())
+        self.assertEqual(control.level("hello", {"action": "wave"}), control.HARD)
+        self.assertEqual(self.c.run("hello", {"action": "wave", "who": "Ana"}), "unknown tool hello")
+        self.assertIsNone(night.match("- [ ] hello :: x"))
+        for f in ("99_System/Friends.md", "99_System/Other.md"):
+            self.assertRaises(control.Refused, self.c.writable, self.w.vault / f)
+
+    def test_files_in_the_vault(self):
+        self.use(self.reg("hello"))
+        self.c.writable(self.w.vault / "99_System/Friends.md")
+        self.assertRaises(control.Refused, self.c.writable, self.w.vault / "99_System/Other.md")
+        with self.assertRaisesRegex(control.Refused, "belong to the waving plugin"):
+            self.c.writable(self.w.vault / "00_Inbox/friends/a.md")
+
+    def test_a_task_for_the_night(self):
+        self.use(self.reg("hello"))
+        with mock.patch.object(night, "STATE", self.root / "night/state.json"):
+            line, = night.plugin_tasks(date(2026, 12, 26))
+            self.assertEqual((line, night.match(line)[1], night.check("hello", "")), ("- [ ] hello :: (auto hello Dec 26) 3 friends", "hello", None))
+            self.assertIn("no files", night.check("hello", "a.md"))
+            self.assertEqual(night.run_task("hello", "", "x", TODAY), (True, "waved", None, "# Report"))
+            self.assertFalse(night.run_task("hello", "", "x", TODAY, datetime(2020, 1, 1))[0])       # the time is up
+        reg = self.use(self.reg("hello", hello={"tired": True}))
+        self.assertEqual(night.plugin_tasks(TODAY), [])
+        self.assertIn("too tired", reg.problems["hello"])
+
+    def test_a_command(self):
+        self.use(self.reg("hello"))
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual((plugins.run(["hello", "you"]), plugins.run(["moon"])), (0, 1))
+            plugins.show_commands()
+            self.use(self.reg())
+            self.assertEqual(plugins.run(["hello"]), 1)
+        self.assertEqual(out.getvalue(), "hi you\n  aglow hello          says hi\n")
+        self.assertIn("no command moon", err.getvalue())
+        self.assertIn("aglow plugin on hello", err.getvalue())
+
+    def test_what_is_missing(self):
+        self.make("needy", 'title = "N"\n[needs]\nprograms = ["sh", "no-such-program"]\npackages = ["no_such_package"]\ninstall = "uv sync"\n')
+        said = self.reg().installed["needy"].missing()
+        self.assertEqual(said, ["programs that are not there: no-such-program", "Python packages that are not there: no_such_package. Install them with: uv sync"])
 
 
 class TerminalTest(Base):

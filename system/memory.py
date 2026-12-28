@@ -804,12 +804,11 @@ def unchecked(cards, seen=None):
 
 def check(cfg, cards, chat=None, say=lambda c, r: None):
     """Qwen reads the answers that nobody has looked at. An opinion, not a verdict: the card is asked anyway."""
-    import conv_common
     chat = chat or qwen.chat
     results = []
     for c in unchecked(cards):
         text, _ = chat(ASK.format(topic=c.topic, q="\n".join([c.q, c.given]).strip(), a=c.body, note=passage(cfg, c) or "(none)"), max_tokens=6000, temperature=0.2)
-        d = conv_common.parse_json(text)
+        d = qwen.parse_json(text)
         if not isinstance(d, dict) or d.get("verdict") not in ("fine", "look again", "not sure"):
             d = {"verdict": "not sure", "hint": "Qwen gave no clear answer"}
         r = {"verdict": d["verdict"], "hint": " ".join(str(d.get("hint") or "").split())[:200] if d["verdict"] != "fine" else "",

@@ -6,7 +6,7 @@ Queue: vault/99_System/Night queue.md, one task per line (edit it in Obsidian or
   - [ ] ask ~/notes/fsm.md :: Quiz me on these notes (files before :: are used as source material)
   - [ ] summarize ~/notes/long.md "~/aglow-notes/vault/03_Knowledge/x.md" :: key formulas and traps
   - [ ] work ~/Coding/myrepo run :: Write unittest tests for utils.py. Done when python3 -m unittest passes.
-  - [ ] convert :: the drop folder   (note converter: vault/00_Inbox/convert; added by itself when files wait there)
+  - [ ] <plugin> :: …                a task of a plugin, for example convert; added by itself when work waits there
   - [ ] cards :: check new answers   (memory: Qwen reads answers nobody has looked at; added by itself)
 
 Rules: `work` needs a git repo (so you can review/undo the diff); private folders are refused.
@@ -33,6 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aglow  # noqa: E402
+import plugins  # noqa: E402
 import qwen  # noqa: E402
 import worker  # noqa: E402
 
@@ -45,7 +46,8 @@ VAULT = CFG["paths"]["vault"]
 QUEUE = VAULT / "99_System" / "Night queue.md"
 OUT = VAULT / "04_Sources" / "night"
 STATE = qwen.STATE / "night.json"
-TASK = re.compile(r"^- \[ \] (ask|summarize|work|convert|cards)\b\s*(.*?)\s*::\s*(.+)$")
+KINDS = ("ask", "summarize", "work", "cards")          # and those of the plugins
+TASK = re.compile(r"^- \[ \] (\w+)\b\s*(.*?)\s*::\s*(.+)$")
 QUEUE_HEADER = """---
 tags: [system, night]
 ---
@@ -56,7 +58,6 @@ Formats:
 - `- [ ] ask <file> <file> :: <prompt>`: the same, using your notes as source material
 - `- [ ] summarize <file> <file> :: <what to focus on>`: quote paths with spaces
 - `- [ ] work <git repo folder> [run] :: <task with a 'done when'>`: a coding worker; `run` allows tests
-- `- [ ] convert :: the drop folder`: the note converter (files in 00_Inbox/convert); added by itself when files wait
 - `- [ ] cards :: check new answers`: Qwen reads the answers on new cards; added by itself
 
 ## Tasks
@@ -79,7 +80,7 @@ def write_state(**kw):
     s = read_state()
     s.update(kw)
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps(s, indent=2))
+    aglow.write_safe(STATE, json.dumps(s, indent=2))
 
 
 def running_pid():
@@ -98,14 +99,20 @@ def running_pid():
 def ensure_queue():
     if not QUEUE.exists():
         QUEUE.parent.mkdir(parents=True, exist_ok=True)
-        QUEUE.write_text(QUEUE_HEADER, encoding="utf-8")
+        aglow.write_safe(QUEUE, QUEUE_HEADER)
+
+
+def match(line):
+    """The parts of a line that is an open task (kind, files, text), or None. A task of a plugin that is off waits until it is on."""
+    m = TASK.match(line)
+    return m if m and m[1] in (*KINDS, *plugins.current().names("night")) else None
 
 
 def add(line):
     line = line.strip()
     if not line.startswith("- ["):
         line = "- [ ] " + line
-    m = TASK.match(line)
+    m = match(line)
     if not m:
         raise ValueError("format: 'ask :: prompt' · 'summarize <files> :: focus' · 'work <repo> [run] :: task'")
     problem = check(m.group(1), m.group(2))
@@ -119,13 +126,13 @@ def add(line):
 
 def pending():
     ensure_queue()
-    return [l for l in QUEUE.read_text(encoding="utf-8").splitlines() if TASK.match(l)]
+    return [l for l in QUEUE.read_text(encoding="utf-8").splitlines() if match(l)]
 
 
 def mark(line, mark_char, note=""):
     text = QUEUE.read_text(encoding="utf-8")
     new = line.replace("- [ ]", f"- [{mark_char}]", 1) + (f"  → {note}" if note else "")
-    QUEUE.write_text(text.replace(line, new, 1), encoding="utf-8")
+    aglow.write_safe(QUEUE, text.replace(line, new, 1))
 
 
 def check(kind, args):
@@ -134,10 +141,8 @@ def check(kind, args):
         words = shlex.split(args)
     except ValueError:
         return "unbalanced quotes in the paths"
-    if kind == "convert":
-        return "convert takes no files; put them in 00_Inbox/convert" if words else None
-    if kind == "cards":
-        return "cards takes no files" if words else None
+    if kind not in ("ask", "summarize", "work"):
+        return f"{kind} takes no files" if words else None
     if kind == "summarize" and not words:
         return "summarize needs at least one file"
     if kind in ("ask", "summarize"):
@@ -174,17 +179,6 @@ def save_note(day, title, body, kind):
     return path
 
 
-def run_convert(stop_at):
-    """The note converter on everything in the drop folder (stops between two jobs when time is up)."""
-    import convert
-    done = convert.run_all(log=lambda s: write_state(current=aglow.shorten(f"convert: {s.strip()}", 80)),
-                           stop=lambda: datetime.now() >= stop_at or (STATE.parent / "night.stop").exists(), steps=True)
-    ready = sum(len(j["notes"]) for j in done if j["status"] == "ready")
-    failed = [j for j in done if j["status"] == "failed"]
-    short = f"{ready} note(s) ready for your OK" + (f", {len(failed)} job(s) failed" if failed else "")
-    return not failed, short if done else "nothing to convert", None, convert.report(done)
-
-
 def run_cards():
     """Qwen reads new answers on his cards. Its opinion stands beside the card (view =), nothing is changed."""
     import memory
@@ -215,8 +209,11 @@ def wait_for(jid, end):
 
 def run_task(kind, args, task, day, stop_at=None):
     """Returns (ok, short result, link-or-None, details)."""
-    if kind == "convert":
-        return run_convert(stop_at or datetime.max)
+    if kind not in KINDS:
+        end = stop_at or datetime.max
+        _, part = plugins.current().parts("night")[kind]
+        ok, short, report = part.run(lambda: datetime.now() >= end or (STATE.parent / "night.stop").exists(), lambda s: write_state(current=aglow.shorten(f"{kind}: {s.strip()}", 80)))
+        return ok, short, None, report
     if kind == "cards":
         return run_cards()
     if kind == "ask":
@@ -281,18 +278,9 @@ def self_check(prompt, draft, meta):
     return final, f"{meta} + self-check {meta2}"
 
 
-def convert_task(day):
-    """A `convert` line when files wait in the note converter's drop folder (or a job is not finished)."""
-    try:
-        import convert
-        if not convert.cc.OPTIONS["auto_night"]:
-            return []
-        n = len(convert.fresh_entries()) + len(convert.queue())
-        if convert.cc.OPTIONS["fact_checker"] != "claude" or convert.cc.budget_left("web_checks"):       # open facts that still wait
-            n += len(convert.rechecks())
-    except Exception:  # the converter must never stop the night shift
-        return []
-    return [f"- [ ] convert :: (auto convert {day:%b %d}) {n} new or unfinished item(s) in 00_Inbox/convert"] if n else []
+def plugin_tasks(day):
+    """Work that waits in a plugin, for example files for the note converter."""
+    return [f"- [ ] {name} :: (auto {name} {day:%b %d}) {text}" for name, text in plugins.current().waiting(day)]
 
 
 def cards_task(day):
@@ -306,7 +294,7 @@ def cards_task(day):
 
 def auto_tasks(day):
     """Lines to add automatically for the morning `day`: waiting notes, new cards, and practice for tomorrow's plan."""
-    return convert_task(day) + cards_task(day) + practice_task(day)
+    return plugin_tasks(day) + cards_task(day) + practice_task(day)
 
 
 def practice_task(day):
@@ -349,7 +337,7 @@ def run(until):
             continue
         if (STATE.parent / "night.stop").exists():
             break
-        kind, args, task = TASK.match(line).groups()
+        kind, args, task = match(line).groups()
         write_state(current=aglow.shorten(task, 80))
         t0 = time.time()
         problem = check(kind, args)
@@ -381,7 +369,7 @@ def write_report(day, results):
     if not results:
         lines.append("The queue was empty.")
     for status, line, short, link, details in results:
-        task = TASK.match(line).group(3) if TASK.match(line) else line
+        task = match(line).group(3) if match(line) else line
         lines.append(f"## {status}: {aglow.shorten(task, 90)}")
         lines.append(f"- {short}" + (f" → {link}" if link else ""))
         if details:
@@ -391,9 +379,9 @@ def write_report(day, results):
     if path.exists():  # a second run on the same night: add below, never wipe the first report
         old = path.read_text(encoding="utf-8").rstrip()
         body = "\n".join(lines[1:]).strip()  # drop the frontmatter and title
-        path.write_text(f"{old}\n\n---\n\n# Later run\n\n{body}\n", encoding="utf-8")
+        aglow.write_safe(path, f"{old}\n\n---\n\n# Later run\n\n{body}\n")
     else:
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        aglow.write_safe(path, "\n".join(lines) + "\n")
     return path
 
 
@@ -456,7 +444,7 @@ def main():
                 not in QUEUE.read_text(encoding="utf-8")]
         if auto:
             print(f"+ {len(auto)} auto task(s) added at start: " + "; ".join(
-                aglow.shorten(TASK.match(l).group(3), 60) for l in auto))
+                aglow.shorten(match(l).group(3), 60) for l in auto))
     elif a.cmd == "start":
         print(start(a.until))
     elif a.cmd == "status":

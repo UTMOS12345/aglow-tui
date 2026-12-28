@@ -29,15 +29,10 @@ class NightTest(unittest.TestCase):
             p = mock.patch.object(night, target, new)
             p.start()
             self.addCleanup(p.stop)
-        # Files that really wait in the note converter's drop folder must not change these tests.
-        self.convert_task = night.convert_task
         self.cards_task = night.cards_task
         q = mock.patch.object(night, "cards_task", return_value=[])      # never his real cards
         q.start()
         self.addCleanup(q.stop)
-        p = mock.patch.object(night, "convert_task", return_value=[])
-        p.start()
-        self.addCleanup(p.stop)
 
     # ---------- 1. TASK regex ----------
 
@@ -70,41 +65,13 @@ class NightTest(unittest.TestCase):
         with mock.patch.object(memory, "load", side_effect=OSError):
             self.assertEqual(self.cards_task(day), [])
 
-    def test_convert_task(self):
-        self.assertEqual(night.TASK.match("- [ ] convert :: the drop folder").groups(), ("convert", "", "the drop folder"))
-        self.assertIsNone(night.check("convert", ""))
-        self.assertIn("no files", night.check("convert", "a.md"))
-
-    def test_convert_is_queued_only_when_files_wait(self):
-        import convert
-        day = date(2026, 12, 26)
-        with mock.patch.object(convert, "jobs", return_value=[]), mock.patch.object(convert, "queue", return_value=[]):
-            with mock.patch.object(convert, "drop_entries", return_value=[Path("a.pdf")]):
-                line = self.convert_task(day)[0]
-                self.assertIsNotNone(night.TASK.match(line))
-                self.assertIn("(auto convert Dec 26)", line)
-            with mock.patch.object(convert, "drop_entries", return_value=[]):
-                self.assertEqual(self.convert_task(day), [])
-                with mock.patch.object(convert, "rechecks", return_value=[1]):      # a draft with open facts
-                    for left, who, lines in ((0, "claude", 0), (20, "claude", 1), (0, "qwen", 1)):      # the local model has no limit
-                        with mock.patch.object(convert.cc, "budget_left", return_value=left), mock.patch.dict(convert.cc.OPTIONS, {"fact_checker": who}):
-                            self.assertEqual(len(self.convert_task(day)), lines)
-            with mock.patch.object(convert, "drop_entries", side_effect=OSError):
-                self.assertEqual(self.convert_task(day), [])
-
-    def test_convert_result_goes_to_the_report(self):
-        import convert
-        done = [{"title": "J", "status": "ready", "notes": [{}], "warnings": []},
-                {"title": "K", "status": "failed", "notes": [], "warnings": [], "error": "x"}]
-        with mock.patch.object(convert, "run_all", return_value=done), mock.patch.object(convert, "report", return_value="R"):
-            self.assertEqual(night.run_task("convert", "", "t", date(2026, 12, 26)),
-                             (False, "1 note(s) ready for your OK, 1 job(s) failed", None, "R"))
 
     def test_task_does_not_match_done_task(self):
         self.assertIsNone(night.TASK.match("- [x] ask :: hi"))
 
     def test_task_does_not_match_unknown_kind(self):
-        self.assertIsNone(night.TASK.match("- [ ] foo :: bar"))
+        self.assertIsNone(night.match("- [ ] foo :: bar"))
+        self.assertEqual(night.match("- [ ] ask :: bar").groups(), ("ask", "", "bar"))
 
     # ---------- 2. check() ----------
 
@@ -232,7 +199,7 @@ class WorkTaskTest(unittest.TestCase):
         head = ("import json, sys, time, pathlib\nd = pathlib.Path(sys.argv[1])\n"
                 "def end(**kw):\n    (d / 'result.md').write_text('the report')\n"
                 "    j = json.loads((d / 'job.json').read_text()); j.update(status='done', steps=3, **kw)\n"
-                "    (d / 'job.json').write_text(json.dumps(j))\n")
+                "    (d / 'job.new').write_text(json.dumps(j)); (d / 'job.new').replace(d / 'job.json')\n")
         popen = subprocess.Popen
 
         def start(cmd, **kw):

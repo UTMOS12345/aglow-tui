@@ -37,9 +37,6 @@ class Dashboard(unittest.IsolatedAsyncioTestCase):
         for p in (mock.patch.object(tui.aglow, "load_config", return_value=self.cfg), mock.patch.object(tui, "CONF", root / "tui.json"),
                   mock.patch.object(tui, "STATE", root / "tui_state.json"), mock.patch.object(tui.qwen, "STATE", root / "state"),
                   mock.patch.object(tui.qwen, "status", return_value="stopped"), mock.patch.object(tui.qwen, "healthy", return_value=False),
-                  mock.patch.object(tui.NotesPlate, "sync_filed"), mock.patch.object(tui.convert, "staged", return_value=[]),
-                  mock.patch.object(tui.convert, "jobs", return_value=[]), mock.patch.object(tui.convert, "rechecks", return_value=[]),
-                  mock.patch.object(tui.convert, "fresh_entries", return_value=[]), mock.patch.object(tui.convert, "progress", return_value=None),
                   mock.patch.object(review, "open_file")):
             p.start()
             self.addCleanup(p.stop)

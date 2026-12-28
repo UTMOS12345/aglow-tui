@@ -64,6 +64,12 @@ def expand(path, data=None):
     return Path(text).expanduser()
 
 
+def nice(path):
+    """~/x instead of /home/me/x."""
+    path = Path(path)
+    return f"~/{path.relative_to(HOME)}" if path != HOME and path.is_relative_to(HOME) else str(path)
+
+
 def merged(base, own):
     """The standard settings with the user's own on top, section by section."""
     out = dict(base)

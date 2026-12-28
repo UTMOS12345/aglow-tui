@@ -22,6 +22,7 @@ from textual.widgets import Label, Static, TextArea
 
 import memgraph
 import memory
+import plaintext
 
 
 class Mono(Style):
@@ -35,23 +36,21 @@ WORDS = {1: "forgot", 2: "hard", 3: "good", 4: "easy"}
 
 def readable(text):
     """One line of card text without LaTeX."""
-    import convert
-    return convert.readable(text.replace("$", ""))
+    return plaintext.readable(text.replace("$", ""))
 
 
 def show(text):
     """Card text for the terminal: formulas as plain text, code letter by letter."""
-    import convert
     parts = re.split(r"(?ms)(^ *```.*?^ *```[^\S\n]*$|`[^`\n]+`)", text)
-    return RichMarkdown("".join(x if i % 2 else formulas(convert, x) for i, x in enumerate(parts)), code_theme=PygmentsSyntaxTheme(Mono))
+    return RichMarkdown("".join(x if i % 2 else formulas(x) for i, x in enumerate(parts)), code_theme=PygmentsSyntaxTheme(Mono))
 
 
-def formulas(convert, text):
+def formulas(text):
     """preview() cuts the blank lines at the ends, and code next to it needs them."""
     body = text.strip()
     if not body:
         return text
-    return text[:len(text) - len(text.lstrip())] + convert.preview(body).strip() + text[len(text.rstrip()):]
+    return text[:len(text) - len(text.lstrip())] + plaintext.preview(body).strip() + text[len(text.rstrip()):]
 
 
 def asked(c):

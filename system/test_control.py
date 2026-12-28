@@ -29,7 +29,7 @@ class LevelTests(unittest.TestCase):
         self.assertEqual(level("schedule", {"action": "add", "every_day": True}), ASK)
         self.assertEqual(level("night", {"action": "add", "task": "ask :: x"}), DO)
         self.assertEqual(level("night", {"action": "add", "task": "- [ ] work ~/x run :: y"}), ASK)
-        for name, a in [("convert", {"action": "drop"}), ("aglow_code", {"action": "merge"}), ("open", {"what": "https://x.org/?q=secret"}), ("no_such_tool", {})]:
+        for name, a in [("aglow_code", {"action": "merge"}), ("open", {"what": "https://x.org/?q=secret"}), ("no_such_tool", {})]:
             self.assertEqual(level(name, a), HARD)
         self.assertEqual([control.asks(x, "ask") for x in (LOOK, DO, ASK, HARD)], [False, True, True, True])
         self.assertEqual([control.asks(x, "normal") for x in (LOOK, DO, ASK, HARD)], [False, False, True, True])
@@ -286,7 +286,7 @@ class NoteTests(Case):
         out = self.w.root / "outside.md"
         out.write_text("x")
         for path in ["06_Private/new.md", "Home.md", "02_Areas/Memory/Physics cards.md", "99_System/deadlines.md", f"01_Daily/{TODAY}.md", "../outside.md", ".obsidian/x.md",
-                     "03_Knowledge/x.py", "00_Inbox/converted/a/b.md", str(self.w.hub / "Timeline.md")]:
+                     "03_Knowledge/x.py", str(self.w.hub / "Timeline.md")]:
             with self.assertRaises(Refused, msg=path):
                 self.c.writable(self.w.vault / path)
         for folder in ("06_Private", "../..", "/etc", "etc", "vault/06_Private"):
@@ -403,8 +403,7 @@ class UndoTests(Case):
 
 class LookTests(Case):
     def test_every_view_answers(self):
-        with mock.patch.object(control.worker, "list_jobs", return_value="no jobs yet"), mock.patch("doctor.run_checks", return_value=[]), \
-                mock.patch("convert.status", return_value="Waiting for your OK: 0"):
+        with mock.patch.object(control.worker, "list_jobs", return_value="no jobs yet"), mock.patch("doctor.run_checks", return_value=[]):
             for what in control.VIEWS_TEXT.split(" | "):
                 out = self.c.run("look", {"what": what})
                 self.assertTrue(out.strip(), what)
@@ -431,14 +430,13 @@ class LookTests(Case):
         self.assertIsNone(self.c.now_and_next(at(12))[0])
 
     def test_signals(self):
-        with mock.patch("convert.staged", return_value=[]):
-            found = {s.key.split("-")[0]: s for s in self.c.signals(datetime(TODAY.year, TODAY.month, TODAY.day, 9))}
+        found = {s.key.split("-")[0]: s for s in self.c.signals(datetime(TODAY.year, TODAY.month, TODAY.day, 9))}
         self.assertIn("Send the space camp form", found["deadline"].text)
         self.assertEqual(found["focus"].ask, "/morning")
         self.assertIn("2 open", found["inbox"].text)
         self.assertIn("one card answer to write: Physics", found["answers"].text)
         self.assertNotIn("evening", found)
-        with mock.patch("convert.staged", side_effect=ValueError("broken")):             # one broken part, the others are there
+        with mock.patch.object(control.worklog, "read_log", side_effect=ValueError("broken")):             # one broken part, the others are there
             keys = [s.key for s in self.c.signals(datetime(TODAY.year, TODAY.month, TODAY.day, 21))]
         self.assertIn("broken", keys)
         self.assertIn("evening", keys)

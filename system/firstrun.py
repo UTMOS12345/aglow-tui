@@ -153,10 +153,7 @@ SETTINGS = """# Your settings for Aglow. Only lines that differ from the standar
 
 # ---------- checks ----------
 
-def nice(path):
-    """~/x instead of /home/me/x."""
-    path = Path(path)
-    return f"~/{path.relative_to(place.HOME)}" if path != place.HOME and path.is_relative_to(place.HOME) else str(path)
+nice = place.nice
 
 
 def full(text):
@@ -285,6 +282,7 @@ def make_plan(a, today=None):
     for n in new:
         if n not in reg.installed:
             raise Stop(reg.problems.get(n) or f"there is no plugin called {n}: aglow plugin list")
+        by_hand += [f"{reg.installed[n].title} wants {x}" for x in reg.installed[n].missing()]
     if a.notes:
         folder, private = existing_notes(a.notes, a.private, data)
         known = next((p for p in reg.installed.values() if p.vault and p.vault.folder == folder), None)

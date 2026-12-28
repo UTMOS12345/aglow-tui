@@ -93,6 +93,7 @@ def check_plugins():
     reg.loaded()
     checks = [Check("ok", "plugins", ", ".join(reg.on) or "none is on (aglow plugin list)")]
     checks += [Check("warn", f"vault {v.name}", f"missing: {v.folder}") for v in reg.vaults if not v.folder.is_dir()]
+    checks += [Check("warn", f"plugin {n}", x) for n in reg.on for x in reg.installed[n].missing()]
     for p, found in reg.call("check"):
         checks += [Check("warn", f"plugin {p.name}", x) for x in found or []]
     return checks + [Check("warn", f"plugin {n}", why) for n, why in reg.problems.items()]

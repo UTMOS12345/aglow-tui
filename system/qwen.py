@@ -14,6 +14,8 @@ import fcntl
 import hashlib
 import json
 import os
+import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -27,14 +29,14 @@ import place  # noqa: E402
 import plugins  # noqa: E402
 
 HOME = Path.home()
-MODEL = HOME / "models/Qwen4-35B-A3B-UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"
-PORT = 8091
+_S = place.settings()
+MODEL = place.expand(_S["qwen"]["model"])      # [qwen] in config.toml
+PORT = _S["qwen"]["port"]
 BASE = f"http://127.0.0.1:{PORT}"
 STATE = place.STATE
 LOG, PIDFILE = STATE / "qwen-server.log", STATE / "qwen-server.pid"
 VISION_NAME = "mmproj-F16.gguf"     # the image part of the model (same Hugging Face repo, 0.9 GB): with it Qwen can read pictures
-SERVER_CMD = ["llama-server", "-m", str(MODEL), "-ngl", "99", "-ncmoe", "36", "-fa", "on",
-              "-t", "8", "-c", "65536", "--jinja", "--host", "127.0.0.1", "--port", str(PORT)]
+SERVER_CMD = ["llama-server", "-m", str(MODEL), *map(str, _S["qwen"]["options"]), "--jinja", "--host", "127.0.0.1", "--port", str(PORT)]
 
 LAST_USED = STATE / "qwen-last-used"
 SAVINGS = STATE / "savings.jsonl"
@@ -44,7 +46,6 @@ IDLE_MIN = 15  # the watchdog stops the server after this many idle minutes (fre
 MAX_FILE_CHARS = 200_000  # ~50k tokens; the context is 64k
 # These never go through a tool whose output reaches Claude.
 # Add your own folders under [private] in config.toml.
-_S = place.settings()
 PRIVATE = [p.resolve() for p in (place.expand(_S["paths"]["vault"]) / "06_Private",
                                  *(place.expand(p) for p in _S.get("private", {}).get("folders", [])), *plugins.current().private())]
 
@@ -83,6 +84,10 @@ def start(wait=240):
     if healthy():
         return "already running"
     if not server_pid():
+        if not shutil.which(SERVER_CMD[0]):
+            raise RuntimeError(f"the local AI needs {SERVER_CMD[0]}, a program of llama.cpp, and it is not there. Everything without AI works")
+        if not Path(MODEL).exists():
+            raise RuntimeError(f"the local AI has no model yet: {place.nice(MODEL)} is not there. Another one: model = \"…\" under [qwen] in {place.nice(place.settings_file())}. Everything without AI works")
         STATE.mkdir(parents=True, exist_ok=True)
         with LOG.open("w") as log:
             proc = subprocess.Popen(server_command(), stdout=log, stderr=subprocess.STDOUT,
@@ -264,6 +269,17 @@ def chat(prompt, system=None, max_tokens=4096, think=True, temperature=0.6, pict
     meta = (f"[qwen: {tim.get('predicted_n', '?')} tokens, "
             f"{tim.get('predicted_per_second', 0):.0f} t/s, {time.time() - t0:.0f}s]")
     return (msg.get("content") or "").strip(), meta
+
+
+def parse_json(text):
+    """The first JSON value in a model's answer (tolerates ``` fences and text around it), or None."""
+    dec = json.JSONDecoder()
+    for m in re.finditer(r"[\[{]", text or ""):
+        try:
+            return dec.raw_decode(text[m.start():])[0]
+        except ValueError:
+            continue
+    return None
 
 
 def is_private(path):

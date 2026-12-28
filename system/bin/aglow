@@ -1,5 +1,23 @@
 #!/usr/bin/env bash
-# aglow — open the Aglow command centre (TUI).
+# aglow — open the Aglow command centre (TUI). All commands: aglow help
+help() {
+  cat <<'EOF'
+  aglow                open the dashboard (the first time: setup)
+  aglow setup          make the folders and settings that are missing
+  aglow doctor         what works, what is missing
+  aglow search WORDS   search in all your notes
+  aglow ask QUESTION   ask the agent about your notes (reads only)
+  aglow do REQUEST     let the agent do something (asks before big changes)
+  aglow work …         work log: start, done, part, no, note, must, late, undo
+  aglow review …       cards: status, add, check, remind, timer on|off
+  aglow index          read changed notes into the search index
+  aglow links          [[links]] that lead nowhere
+  aglow calendar       your deadlines as a calendar file (.ics)
+  aglow plugin …       list, on, off, new: parts of Aglow and folders of notes
+EOF
+  python3 -I "$ROOT/system/plugins.py" commands
+  echo "  j TEXT · qwen …      quick note into the inbox · the local AI (qwen help)"
+}
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
 [ "$1" = setup ] && shift && exec uv run --quiet --project "$ROOT" python -I "$ROOT/system/firstrun.py" "$@"
 [ "$1" = doctor ] && exec python3 -I "$ROOT/system/doctor.py"
@@ -7,11 +25,11 @@ ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
 [ "$1" = search ] && shift && exec python3 -I "$ROOT/system/embed.py" "$@"
 [ "$1" = ask ] && shift && exec python3 -I "$ROOT/system/assistant.py" "$@"
 [ "$1" = do ] && shift && exec python3 -I "$ROOT/system/assistant.py" --do "$@"
-[ "$1" = convert ] && shift && exec python3 -I "$ROOT/system/convert.py" "$@"
 [ "$1" = review ] && shift && exec python3 -I "$ROOT/system/memory.py" "$@"
 [ "$1" = work ] && shift && exec python3 -I "$ROOT/system/work.py" "$@"
-[ "$1" = phone ] && exec python3 -I "$ROOT/system/conv_phone.py"
 [ "$1" = index ] && exec python3 -I "$ROOT/system/embed.py" --index
 [ "$1" = links ] && exec python3 -I "$ROOT/system/links.py"
 [ "$1" = calendar ] && exec python3 -I "$ROOT/system/ics.py"
-exec uv run --quiet --project "$ROOT" python "$ROOT/system/tui.py" "$@"
+case "$1" in help|-h|--help) help; exit ;; esac
+[ -n "$1" ] && exec python3 -I "$ROOT/system/plugins.py" run "$@"          # a command of a plugin, like convert
+exec uv run --quiet --project "$ROOT" python "$ROOT/system/tui.py"

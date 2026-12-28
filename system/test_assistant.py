@@ -569,8 +569,8 @@ class LoopTests(unittest.TestCase):
         self.a.answer(True, always=True)
         self.assertFalse(self.a.must_ask("schedule", {"action": "remove", "label": "Main"}))
         self.assertTrue(self.a.must_ask("schedule", {"action": "add", "every_day": True}))
-        self.a.allow("convert", {"action": "drop"})
-        self.assertTrue(self.a.must_ask("convert", {"action": "drop"}))         # never for the hard ones
+        self.a.allow("aglow_code", {"action": "merge"})
+        self.assertTrue(self.a.must_ask("aglow_code", {"action": "merge"}))         # never for the hard ones
         self.a.reset()
         self.assertTrue(self.a.must_ask("schedule", {"action": "remove", "label": "Main"}))
 
@@ -579,7 +579,7 @@ class LoopTests(unittest.TestCase):
             self.a.messages = [{"role": "assistant", "content": reply}]
             self.assertEqual(self.a.expects_answer(), expected, reply)
         self.assertTrue(self.a.can_allow("schedule", {"action": "remove"}))
-        self.assertFalse(self.a.can_allow("convert", {"action": "drop"}))
+        self.assertFalse(self.a.can_allow("aglow_code", {"action": "merge"}))
         self.assertFalse(self.a.can_allow("ask_claude", {"task": "x"}))
 
     def test_looking_around_ends(self):

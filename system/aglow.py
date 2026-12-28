@@ -17,7 +17,9 @@ import json
 import os
 import re
 import secrets
+import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -72,6 +74,15 @@ def write_safe(path, text):
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
+
+
+def three_way(mine, base, theirs):
+    """Both changes of a text together (bytes), or None when they touch the same lines."""
+    with tempfile.TemporaryDirectory(prefix="aglow-merge-") as tmp:
+        for name, b in (("mine", mine), ("base", base), ("theirs", theirs)):
+            (Path(tmp) / name).write_bytes(b)
+        r = subprocess.run(["git", "merge-file", "-p", "-q", "mine", "base", "theirs"], cwd=tmp, capture_output=True, timeout=30)
+    return r.stdout if r.returncode == 0 else None
 
 
 def table_rows(lines):
