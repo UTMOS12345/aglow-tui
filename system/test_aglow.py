@@ -344,30 +344,30 @@ class TestWriteSafe(unittest.TestCase):
         self.assertEqual(self.files(), ["note.md"])
 
     def test_crash_while_writing_keeps_the_old_note(self):
-        self.note.write_text("old text\n")
+        self.note.write_text("old text\n", encoding="utf-8")
         with mock.patch.object(aglow.os, "fsync", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 aglow.write_safe(self.note, "new text\n")
-        self.assertEqual(self.note.read_text(), "old text\n")
+        self.assertEqual(self.note.read_text(encoding="utf-8"), "old text\n")
         self.assertEqual(self.files(), ["note.md"])       # no temp file left behind
 
     def test_permissions_and_links_are_kept(self):
-        self.note.write_text("old\n")
+        self.note.write_text("old\n", encoding="utf-8")
         self.note.chmod(0o640)
         link = self.dir / "link.md"
         link.symlink_to(self.note)
         aglow.write_safe(link, "new\n")
         self.assertTrue(link.is_symlink())
-        self.assertEqual(self.note.read_text(), "new\n")
+        self.assertEqual(self.note.read_text(encoding="utf-8"), "new\n")
         self.assertEqual(self.note.stat().st_mode & 0o777, 0o640)
 
-    @unittest.skipIf(os.geteuid() == 0, "root may write everything")
+    @unittest.skipIf(getattr(os, "geteuid", lambda: 1)() == 0, "root may write everything")
     def test_read_only_note_is_refused(self):
-        self.note.write_text("locked\n")
+        self.note.write_text("locked\n", encoding="utf-8")
         self.note.chmod(0o444)
         with self.assertRaises(PermissionError):
             aglow.write_safe(self.note, "new\n")
-        self.assertEqual(self.note.read_text(), "locked\n")
+        self.assertEqual(self.note.read_text(encoding="utf-8"), "locked\n")
 
     def test_writers_at_the_same_time_never_mix(self):
         texts = [c * 200_000 for c in "abcd"]
@@ -385,7 +385,7 @@ class TestWriteSafe(unittest.TestCase):
         for t in threads:
             t.join()
         self.assertEqual(errors, [])
-        self.assertIn(self.note.read_text(), texts)
+        self.assertIn(self.note.read_text(encoding="utf-8"), texts)
         self.assertEqual(self.files(), ["note.md"])
 
 
@@ -468,7 +468,7 @@ class TestFocusAndWeek(TempVaultMixin, unittest.TestCase):
         self.note(TODAY)
         self.assertEqual(aglow.read_focus(self.cfg, TODAY), [])
         p = self.vault / "01_Daily" / f"{TODAY.isoformat()}.md"
-        p.write_text(aglow.replace_block(p.read_text(), "claude:focus", "1. Main\n2. HDLBits"))
+        p.write_text(aglow.replace_block(p.read_text(encoding="utf-8"), "claude:focus", "1. Main\n2. HDLBits"), encoding="utf-8")
         self.assertEqual(aglow.read_focus(self.cfg, TODAY), ["1. Main", "2. HDLBits"])
 
     def test_log_lines_skip_placeholder(self):
@@ -487,7 +487,7 @@ class TestFocusAndWeek(TempVaultMixin, unittest.TestCase):
         (self.vault / "plan.md").write_text(
             "## Day by day: Robot + Website (2026-12-27)\n\n| Date | Robot (~1 h) | Website (~1 h) |\n|---|---|---|\n"
             "| **Dec 28** | G1: range - and budget | One page |\n| **Jan 1** | - | Apply |\n| **Jan 12** | Off | Off |\n"
-            "| **Jan 15-17** | - | - (Main only) |\n")
+            "| **Jan 15-17** | - | - (Main only) |\n", encoding="utf-8")
         do = lambda *d: (aglow.read_holiday_today(self.cfg, date(*d)) or {}).get("do")
         self.assertEqual(do(2026, 12, 28), "Robot: G1: range - and budget · Website: One page")
         self.assertEqual([do(2027, 1, d) for d in (1, 12, 16)], ["Website: Apply", "Off", None])

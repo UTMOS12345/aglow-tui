@@ -90,7 +90,7 @@ def budget_left(kind):
 def budget_take(kind, n=1):
     """Reserve n units ('claude_pages' or 'web_checks'). False if tonight's cap would be passed."""
     STATE.mkdir(parents=True, exist_ok=True)
-    with open(STATE / "budget.lock", "w") as lock:   # the night shift and a run by hand can overlap
+    with open(STATE / "budget.lock", "w", encoding="utf-8") as lock:   # the night shift and a run by hand can overlap
         fcntl.flock(lock, fcntl.LOCK_EX)
         if n > budget_left(kind):
             return False
@@ -129,7 +129,7 @@ def ask_claude(prompt, folder=None, tools=(), model="", timeout=600):
         cwd = guard(folder) if folder else Path(empty)
         try:
             r = subprocess.run(claude_command(list(tools), model), input=prompt, cwd=str(cwd),
-                               capture_output=True, text=True, timeout=timeout)
+                               capture_output=True, text=True, timeout=timeout, encoding="utf-8")
         except subprocess.TimeoutExpired:
             return {"text": "", "error": f"Claude timed out after {timeout}s", "cost": 0.0}
     try:

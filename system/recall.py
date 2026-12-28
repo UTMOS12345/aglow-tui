@@ -63,10 +63,10 @@ def in_place(path, where):
     """Is this file in that part of the brain? `where` is a name from WHERE, a folder or a piece of the path."""
     if not where:
         return True
-    text = str(path)
+    text = Path(path).as_posix()
     pieces = WHERE.get(where.lower().strip())
     if pieces is None:
-        pieces = [str(Path(where).expanduser()).rstrip("/")]
+        pieces = [Path(where).expanduser().as_posix().rstrip("/")]
     return any(p.lower() in text.lower() for p in pieces)
 
 
@@ -88,7 +88,7 @@ def day_of(path, text=None):
 
 
 def trust(path, newest_report=""):
-    text = str(path)
+    text = Path(path).as_posix()
     if m := WEEKLY and WEEKLY.search(text):
         return 1.1 if m[1] == newest_report else 0.7          # an old weekly report has old numbers
     return next((w for piece, w in TRUST if piece in text), 1.0)

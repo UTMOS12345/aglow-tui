@@ -16,6 +16,7 @@ import time
 from datetime import date
 
 import aglow
+import machine
 
 LIMIT = 420             # seconds to wait for the sync script
 NAMES = {"Mathematics Analysis and Approaches": "Maths AA", "Business Management": "Business",
@@ -213,15 +214,15 @@ class School:
         try:
             before, old = synced(self.tasks), self.read()
             self.log.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.log, "w") as out:
-                proc = subprocess.Popen([str(self.script)], stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True,
+            with open(self.log, "w", encoding="utf-8") as out:
+                proc = subprocess.Popen(machine.script(self.script), stdin=subprocess.DEVNULL, stdout=out, stderr=out, **machine.APART,
                                         env={**os.environ, "MB_RETRY_DELAYS": ""})
             end = time.time() + LIMIT
             while proc.poll() is None:
                 if cancelled() or time.time() > end:
                     return False, "the school site is still being read in the background; look again in a few minutes"
                 time.sleep(0.2)
-            ok, said = sync_result(proc.returncode, self.log.read_text(errors="replace"), before, synced(self.tasks))
+            ok, said = sync_result(proc.returncode, self.log.read_text(errors="replace", encoding="utf-8"), before, synced(self.tasks))
             return ok, f"{said}\n{news(old, self.read())}".strip() if ok else said
         except OSError as e:
             return False, f"the sync could not start: {e}"

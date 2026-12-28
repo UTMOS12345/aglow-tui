@@ -23,7 +23,6 @@ import argparse
 import json
 import os
 import re
-import shlex
 import signal
 import subprocess
 import sys
@@ -33,6 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aglow  # noqa: E402
+import machine  # noqa: E402
 import plugins  # noqa: E402
 import qwen  # noqa: E402
 import worker  # noqa: E402
@@ -71,7 +71,7 @@ def morning_date(now=None):
 
 def read_state():
     try:
-        return json.loads(STATE.read_text())
+        return json.loads(STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -86,11 +86,8 @@ def write_state(**kw):
 def running_pid():
     pid = read_state().get("pid")
     if pid:
-        try:
-            os.kill(pid, 0)
+        if machine.alive(pid):
             return pid
-        except OSError:
-            pass
     return None
 
 
@@ -138,7 +135,7 @@ def mark(line, mark_char, note=""):
 def check(kind, args):
     """None if the task looks runnable, else why not (checked when adding and before running)."""
     try:
-        words = shlex.split(args)
+        words = machine.words(args)
     except ValueError:
         return "unbalanced quotes in the paths"
     if kind not in ("ask", "summarize", "work"):
@@ -153,6 +150,8 @@ def check(kind, args):
             if not p.is_file():
                 return f"{p} is not a file"
         return None
+    if "run" in words and (why := machine.no_sandbox()):
+        return f"{why}. Queue the task without 'run'"
     words = [w for w in words if w != "run"]
     if len(words) != 1:
         return "work needs exactly one folder (plus optional 'run')"
@@ -194,7 +193,7 @@ def wait_for(jid, end):
     asked = None
     while True:
         running = worker.process(jid)       # looked up before the status: a job that finishes just now has not died
-        job = json.loads((worker.JOBS / jid / "job.json").read_text())
+        job = json.loads((worker.JOBS / jid / "job.json").read_text(encoding="utf-8"))
         if job["status"] in ("done", "failed"):
             return job
         if not running:
@@ -217,7 +216,7 @@ def run_task(kind, args, task, day, stop_at=None):
     if kind == "cards":
         return run_cards()
     if kind == "ask":
-        files = shlex.split(args)
+        files = machine.words(args)
         prompt = task
         if files:
             ctx = "".join(f"\n=== {Path(f).expanduser().name} ===\n" +
@@ -230,18 +229,18 @@ def run_task(kind, args, task, day, stop_at=None):
         p = save_note(day, task, text, "answer")
         return True, meta, f"[[04_Sources/night/{p.stem}]]", ""
     if kind == "summarize":
-        files = shlex.split(args)
+        files = machine.words(args)
         text, meta = qwen.summarize(files, task)
         p = save_note(day, f"summary of {', '.join(Path(f).name for f in files)}", text, "summary")
         return True, meta, f"[[04_Sources/night/{p.stem}]]", f"Focus: {task}"
-    words = shlex.split(args)
+    words = machine.words(args)
     allow_run = "run" in words
     wd = next(w for w in words if w != "run")
     jid = worker.new_job(task, wd, [], allow_run, 60, origin="night")
     job = wait_for(jid, min(stop_at or datetime.max, datetime.now() + timedelta(minutes=NIGHT["work_minutes"])))
     report = (worker.JOBS / jid / "result.md").read_text(encoding="utf-8").strip()
     diff = subprocess.run(["git", "-C", str(Path(wd).expanduser()), "status", "--short"],
-                          capture_output=True, text=True).stdout.strip()
+                          capture_output=True, text=True, encoding="utf-8").stdout.strip()
     why = job.get("unfinished")
     return job["status"] == "done" and not why, f"job {jid}, {job.get('steps', 0)} steps" + (f": {why}" if why else ""), None, \
         f"{report}\n\nChanged files (review with `git diff` before keeping):\n```\n{diff or '(none)'}\n```"
@@ -395,10 +394,8 @@ def start(until=None):
         return "the night queue is empty; add tasks first"
     (STATE.parent / "night.stop").unlink(missing_ok=True)
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    log = (STATE.parent / "night.log").open("w")
-    subprocess.Popen(["systemd-inhibit", "--what=sleep:idle", "--who=Aglow", "--why=Qwen night shift",
-                      sys.executable, "-I", __file__, "run", "--until", until],
-                     start_new_session=True, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+    with (STATE.parent / "night.log").open("wb") as log:
+        machine.detached(machine.awake(machine.python(__file__, "run", "--until", until)), log)
     return (f"night shift started: {n} task(s){f' (incl. {len(auto)} auto)' if auto else ''}, stops by {until}. "
             f"Report: 00_Inbox/night-{morning_date()}.md")
 
@@ -420,7 +417,7 @@ def stop():
         return "not running"
     (STATE.parent / "night.stop").touch()
     jobs = [d for d in worker.JOBS.glob("*") if (d / "job.json").exists()
-            and json.loads((d / "job.json").read_text()).get("status") == "running"]
+            and json.loads((d / "job.json").read_text(encoding="utf-8")).get("status") == "running"]
     for d in jobs:
         worker.request_stop(d.name)
     return "stopping after the current task"
@@ -453,6 +450,7 @@ def main():
         print(stop())
     elif a.cmd == "run":
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+        machine.stay_awake()
         run(a.until or NIGHT["until"])
 
 

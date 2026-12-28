@@ -4,7 +4,6 @@ The rules (what is due, what an answer changes) are in memory.py; here are only 
 """
 
 import re
-import subprocess
 import time
 from pathlib import Path
 from urllib.parse import quote
@@ -20,6 +19,7 @@ from textual.containers import Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Label, Static, TextArea
 
+import machine
 import memgraph
 import memory
 import plaintext
@@ -61,7 +61,7 @@ def asked(c):
 def open_file(path, obsidian=True):
     """obsidian = False: a note outside the vault, Obsidian would not find it."""
     target = f"obsidian://open?path={quote(str(path))}" if obsidian and str(path).endswith(".md") else str(path)
-    subprocess.Popen(["xdg-open", target], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    machine.open_target(target)
 
 
 class AnswerScreen(ModalScreen):

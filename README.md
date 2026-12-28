@@ -8,7 +8,13 @@ The data in the video and the pictures is made up. The answers of the chat are r
 
 ## Try it
 
-You need Linux and [uv](https://docs.astral.sh/uv/).
+You need [uv](https://docs.astral.sh/uv/) and git, on Linux or Windows. On Windows, get both like this and then open a new terminal:
+
+```powershell
+winget install astral-sh.uv Git.Git
+```
+
+Then, on both:
 
 ```sh
 git clone https://github.com/UTMOS12345/aglow-tui
@@ -60,6 +66,8 @@ Clone it and start it. The first start asks a few questions, shows what it will 
 system/bin/aglow
 ```
 
+On Windows: `system\bin\aglow`. All commands below are the same there.
+
 You get a folder for your notes (`~/aglow-notes`), plan files that explain their own format, and a settings file. If you have a folder of notes already, Aglow can search it too and never changes it.
 
 - `system/bin/aglow help` lists all commands.
@@ -68,7 +76,36 @@ You get a folder for your notes (`~/aglow-notes`), plan files that explain their
 - `system/bin/aglow doctor` says what is missing.
 - Your settings are in `~/.config/aglow-tui/config.toml`. Only lines that differ from `system/config.toml` need to stand there, for example `[private]` folders that must never be read.
 
-Optional: `llama-server` (llama.cpp) with a chat model, its path stands under `[qwen]` in the settings; Ollama with `nomic-embed-text`; Claude Code; `bwrap` for the command sandbox.
+Optional: the local AI (next part), Claude Code, and on Linux `bwrap`, the sandbox for commands of the AI.
+
+## The local AI
+
+Everything without AI works from the start. For the chat, the workers, the night shift and the search by meaning you need two free programs. Both run only on your computer:
+
+| Program | For | Windows | Linux |
+|---|---|---|---|
+| `llama-server` (llama.cpp) | chat, workers, night shift | `winget install llama.cpp` | your package manager, or [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/docs/install.md) |
+| Ollama | search by meaning | `winget install Ollama.Ollama` | [ollama.com](https://ollama.com) |
+
+```sh
+aglow ai            # what is there, what is missing, and which model fits this computer
+aglow ai use 1      # take a model from the list
+aglow ai test       # start it and ask one question
+```
+
+Aglow downloads nothing by itself: `aglow ai` shows where to get a model (from 3 GB) and finds the ones you have, also those of LM Studio and llama.cpp. `llama-server` decides by itself how much of the model goes to the graphics card.
+
+## Linux and Windows
+
+| | Linux | Windows |
+|---|---|---|
+| Dashboard, work log, cards, search, chat, night shift, `ib` | yes | yes |
+| Workers read and edit files | yes | yes |
+| Workers and the chat run commands, `/self` | yes, in a sandbox | no: there is no sandbox for it, so it is switched off |
+| Note converter (`convert`) | yes | no |
+| Reminder for cards | systemd timer | Task Scheduler |
+
+Windows is new. So far the tests ran only in an imitation of Windows on Linux, not on a real one: if something breaks, please open an issue with what `aglow doctor` says. macOS and WSL are not tested at all.
 
 ## The core and its plugins
 
@@ -82,7 +119,7 @@ The core is small and needs only Python and Textual. Parts that not everybody ne
 | Your notes | another folder of notes, no code needed | `aglow plugin new club --vault ~/Documents/club` |
 | Your own | a panel, a command, a tool for the chat, a task for the night | `aglow plugin new hello` |
 
-`aglow` stands for `system/bin/aglow`. How to write a plugin: [docs/plugins.md](docs/plugins.md).
+`aglow` stands for `system/bin/aglow` (Windows: `system\bin\aglow`). How to write a plugin: [docs/plugins.md](docs/plugins.md).
 
 ## How it works
 
@@ -108,7 +145,7 @@ uv run --all-extras run_tests.py              # all tests, about 25 s
 uv run --all-extras run_tests.py memory ib    # only some of them
 ```
 
-They write into temporary folders and do not read your notes. A test that needs a program you do not have (for example `xelatex`) fails or is skipped; `aglow doctor` says which one is missing.
+They write into temporary folders and do not read your notes. If a plugin needs a program you do not have (for example `xelatex`), its tests are left out, and the first line says so.
 
 The pictures and the video are made by `uv run --all-extras docs/record.py`.
 

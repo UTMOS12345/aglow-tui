@@ -14,6 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aglow  # noqa: E402
+import machine  # noqa: E402
 import memory  # noqa: E402
 import work  # noqa: E402
 import night  # noqa: E402
@@ -25,7 +26,8 @@ ROOT = Path(__file__).resolve().parent
 Check = namedtuple("Check", "level name detail")
 
 VAULT_FOLDERS = [f for f in aglow.VAULT_FOLDERS if f != "06_Private"]      # nobody has to keep a diary
-PROGRAMS = ["llama-server", "bwrap", "fuzzel", "notify-send", "kitty", "git"]
+PROGRAMS = {"linux": ["llama-server", "bwrap", "fuzzel", "notify-send", "kitty", "git"], "mac": ["llama-server", "git"],
+            "windows": ["llama-server", "ollama", "git", "wt"]}[machine.SYSTEM]
 TUI_KEYS = ["schedule", "shortcuts"]     # "dashboard" may be missing: then the standard layout is shown
 
 
@@ -54,7 +56,7 @@ def check_vault_folders(cfg):
 def check_qwen_model():
     if Path(qwen.MODEL).exists():
         return [Check("ok", "qwen model", str(qwen.MODEL))]
-    return [Check("warn", "qwen model", f"missing: {qwen.MODEL}")]
+    return [Check("warn", "qwen model", f"missing: {qwen.MODEL} (aglow ai)")]
 
 
 def check_programs():
@@ -64,7 +66,7 @@ def check_programs():
         if found:
             checks.append(Check("ok", f"program {prog}", found))
         else:
-            checks.append(Check("warn", f"program {prog}", "not found"))
+            checks.append(Check("warn", f"program {prog}", "not found" + machine.how_to_get(prog)))
     return checks
 
 

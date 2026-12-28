@@ -64,7 +64,7 @@ class Case(unittest.TestCase):
 
 class ScheduleTests(Case):
     def day(self, d=TODAY):
-        return [f"{b['start']}-{b['end']} {b['label']}" for b in control.aglow.day_schedule(json.loads(self.w.conf.read_text()), d)]
+        return [f"{b['start']}-{b['end']} {b['label']}" for b in control.aglow.day_schedule(json.loads(self.w.conf.read_text(encoding="utf-8")), d)]
 
     def test_add_changes_one_day_only(self):
         self.do("schedule", action="add", label="Gym", start="5pm", end="18")
@@ -72,7 +72,7 @@ class ScheduleTests(Case):
         self.assertNotIn("17:00-18:00 Gym", self.day(TODAY + timedelta(days=1)))
         self.assertEqual(self.day()[-1], "22:00-06:00 Sleep")
         self.assertEqual(self.c.run("undo", {}), "taken back: add block: 17:00–18:00 Gym")
-        self.assertNotIn("days", {k: v for k, v in json.loads(self.w.conf.read_text()).items() if v and k == "days"})
+        self.assertNotIn("days", {k: v for k, v in json.loads(self.w.conf.read_text(encoding="utf-8")).items() if v and k == "days"})
         self.assertEqual(len(self.day()), 3)
 
     def test_a_clash_is_asked(self):
@@ -105,10 +105,10 @@ class ScheduleTests(Case):
         self.assertEqual(worklog.read_log(self.w.cfg).of(TODAY)[("Main", 1)].result, "done")
         self.assertIn("- [x] 08:00–11:00 **Main** (~3h)", self.w.read(f"01_Daily/{TODAY}.md"))
         self.assertIn("already", self.do("schedule", action="tick", label="main"))
-        lines = worklog.log_path(self.w.cfg).read_text()
+        lines = worklog.log_path(self.w.cfg).read_text(encoding="utf-8")
         self.c.run("undo", {})
         self.assertEqual(self.c.finished(), set())
-        self.assertTrue(worklog.log_path(self.w.cfg).read_text().startswith(lines))        # the log only grows
+        self.assertTrue(worklog.log_path(self.w.cfg).read_text(encoding="utf-8").startswith(lines))        # the log only grows
         self.assertNotIn("**Main**", self.w.read(f"01_Daily/{TODAY}.md"))
         with self.assertRaises(Refused):
             self.c.run("schedule", {"action": "tick", "label": "main", "date": "tomorrow"})
@@ -127,11 +127,11 @@ class ScheduleTests(Case):
         self.do("schedule", action="add", label="Main", start="15:00", end="16:00")         # not on top of the other one: fine
 
     def test_changes_made_by_others_meanwhile_stay(self):
-        disk = json.loads(self.w.conf.read_text())
+        disk = json.loads(self.w.conf.read_text(encoding="utf-8"))
         disk["shortcuts"].append({"key": "z", "label": "Claude added this", "cmd": "true"})
-        self.w.conf.write_text(json.dumps(disk))
+        self.w.conf.write_text(json.dumps(disk), encoding="utf-8")
         self.do("schedule", action="add", label="Gym", start="17:00", end="18:00")
-        self.assertEqual(len(json.loads(self.w.conf.read_text())["shortcuts"]), 2)
+        self.assertEqual(len(json.loads(self.w.conf.read_text(encoding="utf-8"))["shortcuts"]), 2)
 
 
 class WorkTests(Case):
@@ -215,19 +215,19 @@ class WorkTests(Case):
         self.assertIn("→", self.c.detail("work", {"action": "late"}))
         before = control.aglow.day_schedule(self.w.ctx.conf, TODAY)
         self.do("work", action="late")
-        after = control.aglow.day_schedule(json.loads(self.w.conf.read_text()), TODAY)
+        after = control.aglow.day_schedule(json.loads(self.w.conf.read_text(encoding="utf-8")), TODAY)
         self.assertNotEqual(before, after)
         self.assertIn({"start": "22:00", "end": "06:00", "label": "Sleep", "source": ""}, after)
         self.c.run("undo", {})
-        self.assertEqual(control.aglow.day_schedule(json.loads(self.w.conf.read_text()), TODAY), before)
+        self.assertEqual(control.aglow.day_schedule(json.loads(self.w.conf.read_text(encoding="utf-8")), TODAY), before)
         self.assertEqual(worklog.read_log(self.w.cfg).replans, {})
 
     def test_undo_after_he_took_it_back_himself(self):
         self.do("work", action="note", text="one")
         worklog.undo(self.w.cfg)
-        lines = worklog.log_path(self.w.cfg).read_text()
+        lines = worklog.log_path(self.w.cfg).read_text(encoding="utf-8")
         self.c.run("undo", {})
-        self.assertEqual(worklog.log_path(self.w.cfg).read_text(), lines)
+        self.assertEqual(worklog.log_path(self.w.cfg).read_text(encoding="utf-8"), lines)
 
     def test_days_before_the_log(self):
         old = TODAY - timedelta(days=1)
@@ -284,7 +284,7 @@ class NoteTests(Case):
 
     def test_places_it_never_writes(self):
         out = self.w.root / "outside.md"
-        out.write_text("x")
+        out.write_text("x", encoding="utf-8")
         for path in ["06_Private/new.md", "Home.md", "02_Areas/Memory/Physics cards.md", "99_System/deadlines.md", f"01_Daily/{TODAY}.md", "../outside.md", ".obsidian/x.md",
                      "03_Knowledge/x.py", str(self.w.hub / "Timeline.md")]:
             with self.assertRaises(Refused, msg=path):
@@ -366,24 +366,24 @@ class UndoTests(Case):
     def test_what_he_wrote_later_stays(self):
         self.do("note", action="edit", note="Life", old="sleep at 22:00", new="sleep at 21:45")
         p = self.w.vault / "02_Areas/Life.md"
-        p.write_text(p.read_text().replace("# Life\n", "# Life\nmy new line\n"))
+        p.write_text(p.read_text(encoding="utf-8").replace("# Life\n", "# Life\nmy new line\n"), encoding="utf-8")
         self.c.run("undo", {})
-        self.assertIn("my new line", p.read_text())
-        self.assertIn("sleep at 22:00", p.read_text())
+        self.assertIn("my new line", p.read_text(encoding="utf-8"))
+        self.assertIn("sleep at 22:00", p.read_text(encoding="utf-8"))
 
     def test_a_clash_changes_nothing(self):
         self.do("note", action="edit", note="Life", old="sleep at 22:00", new="sleep at 21:45")
         p = self.w.vault / "02_Areas/Life.md"
-        p.write_text(p.read_text().replace("21:45", "20:00"))
+        p.write_text(p.read_text(encoding="utf-8").replace("21:45", "20:00"), encoding="utf-8")
         with self.assertRaisesRegex(Refused, "same place"):
             self.c.run("undo", {})
-        self.assertIn("20:00", p.read_text())
+        self.assertIn("20:00", p.read_text(encoding="utf-8"))
 
     def test_stops_at_a_clash_and_says_so(self):
         self.do("note", action="edit", note="Life", old="sleep at 22:00", new="sleep at 21:45")
         self.do("capture", text="fine")
         p = self.w.vault / "02_Areas/Life.md"
-        p.write_text(p.read_text().replace("21:45", "20:00"))
+        p.write_text(p.read_text(encoding="utf-8").replace("21:45", "20:00"), encoding="utf-8")
         said = self.c.run("undo", {"n": 2})
         self.assertIn("taken back: inbox: fine", said)
         self.assertIn("but not further", said)
@@ -446,7 +446,7 @@ class LookTests(Case):
             self.assertEqual([s.key for s in self.c.signals()], ["rest"])                       # the deadline is in 2 days
             p = self.w.hub / "Timeline.md"
             soon = TODAY + timedelta(days=1)
-            p.write_text(p.read_text() + f"| {soon:%b} {soon.day}, {soon.year} | 1 | Pay the fee | A |\n")
+            p.write_text(p.read_text(encoding="utf-8") + f"| {soon:%b} {soon.day}, {soon.year} | 1 | Pay the fee | A |\n", encoding="utf-8")
             self.assertEqual([s.text for s in self.c.signals()][1:], [f"{control.aglow.days_label(control.aglow.read_deadlines(self.w.cfg, TODAY)[0][0], TODAY)}: Pay the fee"])
 
     def test_read_file_by_name_and_section(self):

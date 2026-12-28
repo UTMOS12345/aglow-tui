@@ -816,7 +816,7 @@ def sync(log=None, now=False):
     def seen(jid, live):
         save({**load(jid), "live": live})
     cc.STATE.mkdir(parents=True, exist_ok=True)
-    with open(cc.STATE / "sync.lock", "w") as lock:
+    with open(cc.STATE / "sync.lock", "w", encoding="utf-8") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -1274,7 +1274,7 @@ def vault_check(pv, name):
     script = pv / ".github" / "scripts" / "check_vault.py"
     if not script.exists():
         return []
-    r = subprocess.run([sys.executable, str(script)], cwd=pv, capture_output=True, text=True, timeout=120)
+    r = subprocess.run([sys.executable, str(script)], cwd=pv, capture_output=True, text=True, timeout=120, encoding="utf-8")
     lines = (r.stdout + r.stderr).splitlines()
     cut = next((i for i, l in enumerate(lines) if re.match(r"\W*\d* ?warnings?\b", l, re.I)), len(lines))
     return [l.strip() for l in lines[:cut] if name in l]

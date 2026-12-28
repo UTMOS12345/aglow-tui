@@ -57,7 +57,7 @@ class Base(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def text(self, day=DAY):
-        return work.daily(self.cfg, day).read_text()
+        return work.daily(self.cfg, day).read_text(encoding="utf-8")
 
     def run_block(self, b, begin, end, result="done", day=DAY, k=1, **said):
         work.start(self.cfg, b, k, at(begin, day))
@@ -149,7 +149,7 @@ class Logging(Base):
 
     def test_broken_lines_do_not_stop_the_rest(self):
         work.record(self.cfg, CS, day=DAY)
-        with open(work.log_path(self.cfg), "a") as f:
+        with open(work.log_path(self.cfg), "a", encoding="utf-8") as f:
             f.write('{"half\n{"day": "2026-12-21", "t": "2026-12-21T10:00:00", "do": "finish"}\n[]\n')
         work.record(self.cfg, PHYSICS, day=DAY)
         log = work.read_log(self.cfg)
@@ -169,9 +169,9 @@ class Note(Base):
 
     def test_note_without_a_log_section(self):
         p = work.daily(self.cfg, DAY)
-        p.write_text("# mine\ntext\n")
+        p.write_text("# mine\ntext\n", encoding="utf-8")
         work.record(self.cfg, CS, day=DAY)
-        self.assertTrue(p.read_text().startswith("# mine\ntext\n\n## Log\n<!-- aglow:log:start -->\n- [x]"))
+        self.assertTrue(p.read_text(encoding="utf-8").startswith("# mine\ntext\n\n## Log\n<!-- aglow:log:start -->\n- [x]"))
 
     def test_reflection(self):
         work.reflect(self.cfg, DAY, "good start", "")
@@ -182,19 +182,19 @@ class Note(Base):
     def test_long_answer_by_hand_is_not_flattened(self):
         work.reflect(self.cfg, DAY, "", "")
         p = work.daily(self.cfg, DAY)
-        p.write_text(p.read_text().replace("- Went well:\n", "- Went well: one\n    - two\n    - three\n"))
+        p.write_text(p.read_text(encoding="utf-8").replace("- Went well:\n", "- Went well: one\n    - two\n    - three\n"), encoding="utf-8")
         work.reflect(self.cfg, DAY, work.answers(self.cfg, DAY)[0], "earlier")
         self.assertIn("- Went well: one\n    - two\n    - three\n- Change tomorrow: earlier\n", self.text())
 
     def test_reflection_missing_or_without_questions(self):
         p = work.daily(self.cfg, DAY)
-        p.write_text("## Log\n-\n\n## Reflection\nfree words\n")
+        p.write_text("## Log\n-\n\n## Reflection\nfree words\n", encoding="utf-8")
         work.reflect(self.cfg, DAY, "a", "b")
-        self.assertEqual(p.read_text(), "## Log\n-\n\n## Reflection\nfree words\n- Went well: a\n- Change tomorrow: b\n")
-        p.write_text("only this\n")
+        self.assertEqual(p.read_text(encoding="utf-8"), "## Log\n-\n\n## Reflection\nfree words\n- Went well: a\n- Change tomorrow: b\n")
+        p.write_text("only this\n", encoding="utf-8")
         work.reflect(self.cfg, DAY, "a", "")
         self.assertEqual(work.answers(self.cfg, DAY), ["a", ""])
-        self.assertTrue(p.read_text().startswith("only this\n\n## Reflection\n"))
+        self.assertTrue(p.read_text(encoding="utf-8").startswith("only this\n\n## Reflection\n"))
 
     def test_diary_is_added_not_replaced(self):
         work.diary(self.cfg, "first\n\n## not a section", at("21:00"))
@@ -210,7 +210,7 @@ class Note(Base):
         p.chmod(0o200)                                     # cannot be read, still works
         work.private(self.cfg, "more", at("22:00"))
         p.chmod(0o600)
-        self.assertEqual(p.read_text(), "\n### 21:00\n\nsecret\n\n### 22:00\n\nmore\n")
+        self.assertEqual(p.read_text(encoding="utf-8"), "\n### 21:00\n\nsecret\n\n### 22:00\n\nmore\n")
         self.assertEqual(p.relative_to(self.vault).parts[0], "06_Private")
         self.assertFalse(work.daily(self.cfg, DAY).exists())
 
@@ -250,7 +250,7 @@ class Next(Base):
 
     def test_main_gap(self):
         self.cfg["paths"]["main_plan"].write_text(
-            "## Day-by-day schedule\n\n| Day | Hours | Do | Check |\n|---|---|---|---|\n| Mon Dec 21 | 3 | counter | M0 |\n")
+            "## Day-by-day schedule\n\n| Day | Hours | Do | Check |\n|---|---|---|---|\n| Mon Dec 21 | 3 | counter | M0 |\n", encoding="utf-8")
         self.assertEqual(work.gap(self.cfg, self.conf, work.Log(), DAY), "Main has 1h55 in the schedule, its plan says 3h")
         self.conf = {"schedule": [block("08:00", "11:00", "Main", "main")]}
         self.assertEqual(work.gap(self.cfg, self.conf, work.Log(), DAY), "")

@@ -100,7 +100,11 @@ class NightTest(unittest.TestCase):
         repo = self.tmp / "repo"
         repo.mkdir()
         (repo / ".git").mkdir()
-        self.assertIsNone(night.check("work", str(repo) + " run"))
+        with mock.patch.object(night.machine, "no_sandbox", lambda: ""):
+            self.assertIsNone(night.check("work", str(repo) + " run"))
+        with mock.patch.object(night.machine, "no_sandbox", lambda: "no sandbox here"):
+            self.assertIn("without 'run'", night.check("work", str(repo) + " run"))
+            self.assertIsNone(night.check("work", str(repo)))
 
     def test_check_work_two_folders(self):
         a, b = self.tmp / "a", self.tmp / "b"
@@ -208,12 +212,12 @@ class WorkTaskTest(unittest.TestCase):
             self.process = popen([sys.executable, "-c", head + code, str(night.worker.JOBS / cmd[-1])], **kw)
             self.addCleanup(lambda: (self.process.kill(), self.process.wait()))
             return self.process
-        with mock.patch.object(night.worker.subprocess, "Popen", start):
+        with mock.patch.object(night.worker.subprocess, "Popen", start), mock.patch.object(night.machine, "no_sandbox", lambda: ""):
             t0 = time.time()
             out = night.run_task("work", f"{self.repo} run", "task", date(2026, 12, 26),
                                  until or datetime.now() + timedelta(hours=1))
         self.assertLess(time.time() - t0, 10)
-        self.job = json.loads(next(night.worker.JOBS.glob("*/job.json")).read_text())
+        self.job = json.loads(next(night.worker.JOBS.glob("*/job.json")).read_text(encoding="utf-8"))
         return out
 
     def test_a_finished_task_is_done(self):
@@ -289,7 +293,7 @@ class AnswerAndReportTest(unittest.TestCase):
             p = night.write_report(date(2026, 12, 25), [("done", line, "1 min", None, "")])
             p2 = night.write_report(date(2026, 12, 25), [("done", "- [ ] ask :: second task", "2 min", None, "")])
             self.assertEqual(p, p2)
-            text = p.read_text()
+            text = p.read_text(encoding="utf-8")
             self.assertIn("first task", text)
             self.assertIn("second task", text)
             self.assertIn("# Later run", text)

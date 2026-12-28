@@ -3,6 +3,7 @@ about = "photos, PDFs and rough text become clean notes that wait for your OK"
 api = 1
 
 [needs]
+systems = ["linux"]     # its sandbox is only there
 programs = ["pandoc", "xelatex", "magick", "rsvg-convert", "pdftotext", "pdftoppm", "tesseract", "bwrap"]
 packages = ["sympy"]
 install = "uv sync --extra convert"

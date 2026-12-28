@@ -25,7 +25,7 @@ class FakeCtx(control.FileCtx):
     def __init__(self, tmp):
         folder = Path(tmp) / ".ctx"
         folder.mkdir(exist_ok=True)
-        (folder / "tui.json").write_text(json.dumps({"shortcuts": [{"key": "n", "label": "N", "cmd": "xdg-open x"}], "schedule": []}))
+        (folder / "tui.json").write_text(json.dumps({"shortcuts": [{"key": "n", "label": "N", "cmd": "xdg-open x"}], "schedule": []}), encoding="utf-8")
         super().__init__({"paths": {"vault": Path(tmp)}}, folder / "tui.json")
 
 
@@ -213,7 +213,7 @@ class RunToolTests(unittest.TestCase):
 
     def test_run_add_schedule_block_sorts(self):
         self.ctx.conf["schedule"].append({"start": "09:00", "end": "10:00", "label": "later", "source": ""})
-        self.ctx.stores["conf"].write_text(json.dumps(self.ctx.conf))
+        self.ctx.stores["conf"].write_text(json.dumps(self.ctx.conf), encoding="utf-8")
         result = self.a._run("schedule", {"action": "add", "start": "7:30", "end": "8:00", "label": "early"})
         self.assertIn("early", result)
         self.assertEqual(self.ctx.conf["schedule"][0]["label"], "later")          # his template is not touched for one day
@@ -229,7 +229,7 @@ class AgentTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.wd = Path(self.tmp.name).resolve() / "proj"
         self.wd.mkdir()
-        (self.wd / "a.py").write_text("x = 1\ny = 2\n")
+        (self.wd / "a.py").write_text("x = 1\ny = 2\n", encoding="utf-8")
         self.a = agent(Path(self.tmp.name))
         self.a.set_workdir(self.wd)
 
@@ -269,7 +269,7 @@ class AgentTests(unittest.TestCase):
         self.a.undo_last()
         self.assertFalse((self.wd / "new.py").exists())
         self.a.undo_last()
-        self.assertEqual((self.wd / "a.py").read_text(), "x = 1\ny = 2\n")
+        self.assertEqual((self.wd / "a.py").read_text(encoding="utf-8"), "x = 1\ny = 2\n")
 
     def test_auto_approve_only_code_tools(self):
         self.a.auto = True
@@ -330,7 +330,7 @@ class MemorySessionCheckpointTests(unittest.TestCase):
                                                 "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"})
         self.env.start()
         subprocess.run(["git", "init", "-q", str(self.wd)], check=True)
-        (self.wd / "a.py").write_text("v1\n")
+        (self.wd / "a.py").write_text("v1\n", encoding="utf-8")
         subprocess.run(["git", "-C", str(self.wd), "add", "-A"], check=True)
         subprocess.run(["git", "-C", str(self.wd), "commit", "-qm", "init"], check=True)
         self.a = agent(self.vault)
@@ -374,17 +374,17 @@ class MemorySessionCheckpointTests(unittest.TestCase):
         self.a._run("write_file", {"path": "new.py", "content": "x\n"})
         self.assertEqual(len(self.a.checkpoints), 1)  # only one per turn
         status = subprocess.run(["git", "-C", str(self.wd), "status", "--porcelain"],
-                                capture_output=True, text=True).stdout
+                                capture_output=True, text=True, encoding="utf-8").stdout
         self.assertIn("a.py", status)  # his index/branch untouched: change still unstaged
         self.a.rewind()
-        self.assertEqual((self.wd / "a.py").read_text(), "v1\n")
+        self.assertEqual((self.wd / "a.py").read_text(encoding="utf-8"), "v1\n")
         self.assertFalse((self.wd / "new.py").exists())
         self.assertEqual(len(self.a.checkpoints), 2)  # 'before rewind' saved: rewind can be undone
         self.a.rewind(2)
-        self.assertEqual((self.wd / "a.py").read_text(), "v2\n")
+        self.assertEqual((self.wd / "a.py").read_text(encoding="utf-8"), "v2\n")
 
     def test_commit_with_message(self):
-        (self.wd / "a.py").write_text("v3\n")
+        (self.wd / "a.py").write_text("v3\n", encoding="utf-8")
         self.assertEqual(self.a.commit("Bump a"), "committed: Bump a")
         self.assertEqual(self.a.commit("again"), "nothing to commit")
 
@@ -395,8 +395,8 @@ class ClaudeAndMentionTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.wd = Path(self.tmp.name).resolve() / "proj"
         self.wd.mkdir()
-        (self.wd / "a.py").write_text("print('hi')\n")
-        (self.wd / "my note.md").write_text("spaced\n")
+        (self.wd / "a.py").write_text("print('hi')\n", encoding="utf-8")
+        (self.wd / "my note.md").write_text("spaced\n", encoding="utf-8")
         self.a = agent(Path(self.tmp.name))
         self.a.set_workdir(self.wd)
 

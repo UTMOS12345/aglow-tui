@@ -20,7 +20,7 @@ from aglow_plugin_convert import convert
 def fake_read(paths, workdir, read_pages=None):
     blocks, figures = [], []
     for p in paths:
-        blocks.append({"source": Path(p).name, "page": None, "reader": "text", "text": Path(p).read_text(),
+        blocks.append({"source": Path(p).name, "page": None, "reader": "text", "text": Path(p).read_text(encoding="utf-8"),
                        "confidence": "high", "uncertain": [], "page_image": None})
     (Path(workdir) / "figs").mkdir(exist_ok=True)
     (Path(workdir) / "figs" / "a-fig-1.png").write_bytes(b"png")
@@ -96,7 +96,7 @@ class Base(unittest.TestCase):
         return {"ok": True, "tex": None, "pdf": str(pdf), "warnings": []}
 
     def run_drop(self, name="rough.md", text="field 42"):
-        (self.drop / name).write_text(text)
+        (self.drop / name).write_text(text, encoding="utf-8")
         return convert.run_all(log=lambda s: None)
 
 
@@ -104,7 +104,7 @@ class JobTests(Base):
     def test_drop_to_staging(self):
         job = self.run_drop()[0]
         self.assertEqual(job["status"], "ready", job.get("error"))
-        md = (cc.STAGING / job["id"] / "Plates.md").read_text()
+        md = (cc.STAGING / job["id"] / "Plates.md").read_text(encoding="utf-8")
         self.assertIn("target: 03_Knowledge/Physics", md)
         self.assertIn("checked: ", md)
         self.assertTrue((cc.STAGING / job["id"] / "files/a-fig-1.png").exists())
@@ -141,12 +141,12 @@ class JobTests(Base):
             job = self.run_drop()[0]
         path = cc.STAGING / job["id"] / "Plates.md"
         self.assertEqual(len(convert.rechecks()), 1)
-        path.write_text(path.read_text() + "\nmy own line\n")            # an edit in Obsidian must survive
+        path.write_text(path.read_text(encoding="utf-8") + "\nmy own line\n", encoding="utf-8")            # an edit in Obsidian must survive
         with self.open_facts(2, {"c1": "ok", "c2": "disputed"}):
             done = convert.run_all(log=lambda s: None)
             self.assertEqual([j["id"] for j in done], [job["id"]])
             self.assertEqual(convert.run_all(log=lambda s: None), [])      # nothing left to spend
-        md, note = path.read_text(), convert.load(job["id"])["notes"][0]
+        md, note = path.read_text(encoding="utf-8"), convert.load(job["id"])["notes"][0]
         self.assertIn("my own line", md)
         self.assertIn("field[^c1] of 42", md)
         self.assertIn('checked: "3 claims: 1 checked, 1 disputed, 1 not settled"', md)
@@ -183,7 +183,7 @@ class JobTests(Base):
             convert.recheck(steps=True, **quiet)
         note = convert.load(job["id"])["notes"][0]
         self.assertEqual((note["open"], note["checked"]), ([], "3 claims: 2 checked, 0 disputed, 1 not settled"))
-        self.assertIn("Field[^c2]", (cc.STAGING / job["id"] / "Plates.md").read_text())
+        self.assertIn("Field[^c2]", (cc.STAGING / job["id"] / "Plates.md").read_text(encoding="utf-8"))
 
     def test_web_against_the_maths_check_stays_open(self):
         with self.open_facts(0, {}):
@@ -191,7 +191,7 @@ class JobTests(Base):
         cc.write_json(convert.job_dir(job["id"]) / "check-1/check.json", {"claims": [{"id": "c1", "maths": "wrong"}]})
         with self.open_facts(3, {"c1": "ok", "c2": "ok"}):
             convert.recheck(log=lambda s: None)
-        md = (cc.STAGING / job["id"] / "Plates.md").read_text()
+        md = (cc.STAGING / job["id"] / "Plates.md").read_text(encoding="utf-8")
         self.assertNotIn("[^c1]", md)
         self.assertIn("[^c2]", md)
 
@@ -204,7 +204,7 @@ class JobTests(Base):
             convert.recheck(log=log.append)
         note = convert.load(job["id"])["notes"][0]
         self.assertEqual([c["id"] for c in note["open"]], ["c2", "c3"])
-        self.assertIn("[^c1]", (cc.STAGING / job["id"] / "Plates.md").read_text())
+        self.assertIn("[^c1]", (cc.STAGING / job["id"] / "Plates.md").read_text(encoding="utf-8"))
         self.assertIn("offline", log[-1])
 
     def notebook(self):
@@ -223,7 +223,7 @@ class JobTests(Base):
         job = self.notebook()
         self.assertEqual([n["title"] for n in job["notes"]], ["Laws", "PR 1 – Rod", "PR 2 – Ball", "rough – overview"])
         self.assertEqual(job["notes"][3]["problems"], [])
-        md = (cc.STAGING / job["id"] / "rough – overview.md").read_text()
+        md = (cc.STAGING / job["id"] / "rough – overview.md").read_text(encoding="utf-8")
         for line in ("**Theory:** [[Laws]]", "| [[PR 1 – Rod]] | Fact 2, Idea 3 |", "| [[PR 2 – Ball]] | – |",
                      "- [[Laws#Fact 1|Fact 1]] – Inertial systems exist.", "- [[Laws#Fact 2 – Newton's 2nd law|Fact 2]] – Newton's 2nd law"):
             self.assertIn(line, md)
@@ -233,42 +233,42 @@ class JobTests(Base):
         def make(title, notes, out, assets, overview="", facts=""):
             made.append(([t for t, _ in notes], facts, "**Theory:**" in overview))
             pdf = Path(out) / f"{title}.pdf"
-            pdf.write_text(f"pdf {len(made)}")
+            pdf.write_text(f"pdf {len(made)}", encoding="utf-8")
             return {"ok": True, "pdf": str(pdf), "tex": None, "warnings": []}
         with mock.patch("aglow_plugin_convert.conv_book.make", make):
             job = self.notebook()
             book = cc.STAGING / job["id"] / "rough.pdf"
-            self.assertEqual((made, book.read_text()), ([(["Laws", "PR 1 – Rod", "PR 2 – Ball"], "0 facts checked, 0 disputed, 0 open", True)], "pdf 1"))
+            self.assertEqual((made, book.read_text(encoding="utf-8")), ([(["Laws", "PR 1 – Rod", "PR 2 – Ball"], "0 facts checked, 0 disputed, 0 open", True)], "pdf 1"))
             self.assertIn(str(book), convert.status())
             self.assertEqual(convert.refresh_books(), [])                          # nothing changed
             law = cc.STAGING / job["id"] / "Laws.md"
-            law.write_text(law.read_text() + "my own line\n")
+            law.write_text(law.read_text(encoding="utf-8") + "my own line\n", encoding="utf-8")
             self.assertEqual(convert.refresh_books(log=lambda s: None), [str(book)])   # your edit is in it
             convert.drop("PR 2 – Ball")
             for title in ("Laws", "PR 1 – Rod", "rough – overview"):
                 convert.approve(title)
         self.assertEqual(made[-1][0], ["Laws", "PR 1 – Rod"])
-        self.assertEqual((self.vault / "03_Knowledge/Physics/Book/_export/rough.pdf").read_text(), f"pdf {len(made)}")
+        self.assertEqual((self.vault / "03_Knowledge/Physics/Book/_export/rough.pdf").read_text(encoding="utf-8"), f"pdf {len(made)}")
 
     def test_a_notebook_is_filed_as_one_note(self):
         def make(title, notes, out, assets, overview="", facts=""):
             for end in ("pdf", "tex"):
-                (Path(out) / f"{title}.{end}").write_text(end)
+                (Path(out) / f"{title}.{end}").write_text(end, encoding="utf-8")
             (Path(out) / "rough_files").mkdir()
-            (Path(out) / "rough_files/a.png").write_text("x")
+            (Path(out) / "rough_files/a.png").write_text("x", encoding="utf-8")
             return {"ok": True, "pdf": str(Path(out) / f"{title}.pdf"), "tex": None, "warnings": []}
         with mock.patch("aglow_plugin_convert.conv_book.make", make):
             job = self.notebook()
             law = cc.STAGING / job["id"] / "Laws.md"
-            law.write_text(law.read_text() + "my own line\n")
+            law.write_text(law.read_text(encoding="utf-8") + "my own line\n", encoding="utf-8")
             physics = self.vault / "03_Knowledge/Physics"
-            (physics / "rough.md").write_text("mine")
+            (physics / "rough.md").write_text("mine", encoding="utf-8")
             with self.assertRaises(cc.Refused):                                    # never over a note of yours
                 convert.approve_book("rough", to="03_Knowledge/Physics")
-            self.assertEqual(((physics / "rough.md").read_text(), len(convert.staged())), ("mine", 4))
+            self.assertEqual(((physics / "rough.md").read_text(encoding="utf-8"), len(convert.staged())), ("mine", 4))
             (physics / "rough.md").unlink()
             self.assertIn("filed: 03_Knowledge/Physics/rough.md", convert.approve_book("rough", to="03_Knowledge/Physics"))
-        md = (physics / "rough.md").read_text()
+        md = (physics / "rough.md").read_text(encoding="utf-8")
         for text in ("# Overview", "# Laws", "# PR 1 – Rod", "# PR 2 – Ball", "my own line", "[[#Laws|Laws]]", "[[#Fact 1|Fact 1]]", "source:"):
             self.assertIn(text, md)
         self.assertNotIn("target:", md)
@@ -281,15 +281,15 @@ class JobTests(Base):
     def test_a_filed_notebook_is_copied_to_the_public_vault(self):
         def make(title, notes, out, assets, overview="", facts=""):
             for end in ("pdf", "tex"):
-                (Path(out) / f"{title}.{end}").write_text(end)
+                (Path(out) / f"{title}.{end}").write_text(end, encoding="utf-8")
             (Path(out) / "rough_files").mkdir()
-            (Path(out) / "rough_files/a.png").write_text("x")
+            (Path(out) / "rough_files/a.png").write_text("x", encoding="utf-8")
             return {"ok": True, "pdf": str(Path(out) / f"{title}.pdf"), "tex": None, "warnings": []}
         with mock.patch("aglow_plugin_convert.conv_book.make", make):
             job = self.notebook()
             law = cc.STAGING / job["id"] / "Laws.md"
-            law.write_text(law.read_text() + "\n![[page-1.jpg]]\n")
-            (cc.STAGING / job["id"] / "files/page-1.jpg").write_text("photo")
+            law.write_text(law.read_text(encoding="utf-8") + "\n![[page-1.jpg]]\n", encoding="utf-8")
+            (cc.STAGING / job["id"] / "files/page-1.jpg").write_text("photo", encoding="utf-8")
             with self.assertRaises(cc.Refused):
                 convert.publish_book("rough", "04 Lessons")                                 # not filed yet
             convert.approve_book("rough", to="03_Knowledge/Physics")
@@ -297,41 +297,41 @@ class JobTests(Base):
         for bad in ("private", "04 Lessons/../private", "attachments"):
             with self.assertRaises(cc.Refused):
                 convert.publish_book("rough", bad)
-        text = mine.read_text()
-        mine.write_text(text + "call +998 90 123 45 67\n")
+        text = mine.read_text(encoding="utf-8")
+        mine.write_text(text + "call +998 90 123 45 67\n", encoding="utf-8")
         with self.assertRaisesRegex(cc.Refused, "personal"):
             convert.publish_book("rough", "04 Lessons")
-        mine.write_text(text + "from photo_10_2026-12-25_23-26-43.jpg\n")                   # a date, not a phone number
+        mine.write_text(text + "from photo_10_2026-12-25_23-26-43.jpg\n", encoding="utf-8")                   # a date, not a phone number
         photo = cc.ATTACH / "page-1.jpg"
-        photo.write_text("GPS")
+        photo.write_text("GPS", encoding="utf-8")
         with self.assertRaisesRegex(cc.Refused, "GPS"):
             convert.publish_book("rough", "04 Lessons")
-        photo.write_text("photo")
+        photo.write_text("photo", encoding="utf-8")
         convert.publish_book("rough", "04 Lessons")
-        first = copy.read_text()
-        self.assertEqual(first, mine.read_text())
-        self.assertEqual((self.pv / "attachments/page-1.jpg").read_text(), "photo")
+        first = copy.read_text(encoding="utf-8")
+        self.assertEqual(first, mine.read_text(encoding="utf-8"))
+        self.assertEqual((self.pv / "attachments/page-1.jpg").read_text(encoding="utf-8"), "photo")
         for name in ("rough.pdf", "rough.tex", "rough_files/a.png"):
             self.assertTrue((self.pv / "04 Lessons/_export" / name).is_file(), name)
-        mine.write_text(first + "corrected\n")
+        mine.write_text(first + "corrected\n", encoding="utf-8")
         with mock.patch.object(convert, "vault_check", return_value=["broken link"]), self.assertRaises(cc.Refused):
             convert.publish_book("rough", "04 Lessons")
-        self.assertEqual(copy.read_text(), first)                                           # put back as it was
+        self.assertEqual(copy.read_text(encoding="utf-8"), first)                                           # put back as it was
         convert.publish_book("rough", "04 Lessons")
-        self.assertIn("corrected", copy.read_text())
-        copy.write_text("My line at the top.\n" + copy.read_text())                          # an edit in the copy stays ...
-        mine.write_text(mine.read_text() + "corrected again\n")
+        self.assertIn("corrected", copy.read_text(encoding="utf-8"))
+        copy.write_text("My line at the top.\n" + copy.read_text(encoding="utf-8"), encoding="utf-8")                          # an edit in the copy stays ...
+        mine.write_text(mine.read_text(encoding="utf-8") + "corrected again\n", encoding="utf-8")
         convert.publish_book("rough", "04 Lessons")
-        self.assertTrue(copy.read_text().startswith("My line at the top.\n"))
-        self.assertIn("corrected again", copy.read_text())
-        self.assertNotIn("My line", mine.read_text())
+        self.assertTrue(copy.read_text(encoding="utf-8").startswith("My line at the top.\n"))
+        self.assertIn("corrected again", copy.read_text(encoding="utf-8"))
+        self.assertNotIn("My line", mine.read_text(encoding="utf-8"))
         convert.publish_book("rough", "04 Lessons")
-        self.assertEqual(copy.read_text().count("My line at the top."), 1)
-        copy.write_text("edited there")                                                      # ... and a clash is never guessed
-        mine.write_text(mine.read_text().replace("corrected", "changed"))
+        self.assertEqual(copy.read_text(encoding="utf-8").count("My line at the top."), 1)
+        copy.write_text("edited there", encoding="utf-8")                                                      # ... and a clash is never guessed
+        mine.write_text(mine.read_text(encoding="utf-8").replace("corrected", "changed"), encoding="utf-8")
         with self.assertRaisesRegex(cc.Refused, "edited there"):
             convert.publish_book("rough", "04 Lessons")
-        self.assertEqual(copy.read_text(), "edited there")
+        self.assertEqual(copy.read_text(encoding="utf-8"), "edited there")
 
     def test_answers_are_read_twice(self):
         job = self.notebook()
@@ -339,7 +339,7 @@ class JobTests(Base):
         real = conv_check_real()
         for title, more in (("PR 1 – Rod", "\n$$\n\\boxed{F = 2mg}\n$$\n"), ("PR 2 – Ball", "\n$$\n\\boxed{v = 3}\n$$\n")):
             p = folder / f"{title}.md"
-            p.write_text(p.read_text() + more)
+            p.write_text(p.read_text(encoding="utf-8") + more, encoding="utf-8")
         data = cc.read_json(d / "notes.json")
         for n in data["notes"]:
             n["pages"] = ["pages/x.jpg"]
@@ -355,9 +355,9 @@ class JobTests(Base):
         one, two = changed[0]["notes"][1:3]
         self.assertEqual((one["twice"], two["twice"]), ("0 of 1 read the same", "1 of 1 read the same"))
         self.assertIn("the second reading found the problem number 7 on its photos, not 1", one["warnings"])
-        self.assertIn("> About: $F = 2mg$\n> Your photo was read twice. The second time it was $F = 2Mg$.", (folder / "PR 1 – Rod.md").read_text())
+        self.assertIn("> About: $F = 2mg$\n> Your photo was read twice. The second time it was $F = 2Mg$.", (folder / "PR 1 – Rod.md").read_text(encoding="utf-8"))
         self.assertEqual(len(one["disputed"]), 1)
-        self.assertNotIn("Disputed", (folder / "PR 2 – Ball.md").read_text())
+        self.assertNotIn("Disputed", (folder / "PR 2 – Ball.md").read_text(encoding="utf-8"))
 
     def test_a_single_note_has_no_book(self):
         with mock.patch("aglow_plugin_convert.conv_book.make", side_effect=AssertionError("a book")):
@@ -365,9 +365,9 @@ class JobTests(Base):
 
     def test_notes_of_a_notebook_look_the_same_and_are_linked(self):
         job = self.notebook()
-        md = (cc.STAGING / job["id"] / "PR 1 – Rod.md").read_text()
+        md = (cc.STAGING / job["id"] / "PR 1 – Rod.md").read_text(encoding="utf-8")
         self.assertIn("**Problem.** Find $F$. Uses idea 3, [[Laws#Fact 2 – Newton's 2nd law|Fact 2]].", md)
-        self.assertIn("### Fact 1\n\nInertial".replace("###", "##"), (cc.STAGING / job["id"] / "Laws.md").read_text())
+        self.assertIn("### Fact 1\n\nInertial".replace("###", "##"), (cc.STAGING / job["id"] / "Laws.md").read_text(encoding="utf-8"))
 
     def test_a_stopped_check_goes_on(self):
         self.notebook()
@@ -394,7 +394,7 @@ class JobTests(Base):
     def test_one_note_of_a_group_is_written_again(self):
         job = self.notebook()
         folder = cc.STAGING / job["id"]
-        (folder / "Laws.md").write_text((folder / "Laws.md").read_text() + "my own line\n")
+        (folder / "Laws.md").write_text((folder / "Laws.md").read_text(encoding="utf-8") + "my own line\n", encoding="utf-8")
         convert.reject("PR 1 – Rod", "show the drawing")
         self.assertEqual(len(convert.staged()), 3)                      # the others can still be decided
         convert.approve("PR 2 – Ball")
@@ -407,8 +407,8 @@ class JobTests(Base):
             job = convert.run_all(log=lambda s: None)[0]
         self.assertEqual([(n["title"], n["status"]) for n in job["notes"]],
                          [("Laws", "ready"), ("PR 1 – Rod", "ready"), ("PR 2 – Ball", "approved"), ("rough – overview", "ready")])
-        self.assertIn("new: show the drawing", (folder / "PR 1 – Rod.md").read_text())
-        self.assertIn("my own line", (folder / "Laws.md").read_text())
+        self.assertIn("new: show the drawing", (folder / "PR 1 – Rod.md").read_text(encoding="utf-8"))
+        self.assertIn("my own line", (folder / "Laws.md").read_text(encoding="utf-8"))
         self.assertNotIn("redo", convert.load(job["id"]))
         self.assertTrue(list(convert.job_dir(job["id"]).glob("old-*/PR 1 – Rod.md")))
 
@@ -477,7 +477,7 @@ class JobTests(Base):
             real = PACK.conv_check.web_check
             PACK.conv_check.web_check = lambda c, a: (convert.approve("Plates"), real(c, a))[1]
             self.assertEqual([j["id"] for j in convert.recheck(log=lambda s: None)], [job["id"]])
-        self.assertIn("[^c1]", (self.vault / "03_Knowledge/Physics/Plates.md").read_text())
+        self.assertIn("[^c1]", (self.vault / "03_Knowledge/Physics/Plates.md").read_text(encoding="utf-8"))
         self.assertFalse((cc.STAGING / job["id"] / "Plates.md").exists())
 
     def test_title_like_its_own_source_file_is_not_a_collision(self):
@@ -486,7 +486,7 @@ class JobTests(Base):
         self.assertEqual(convert.run_all(log=lambda s: None)[0]["notes"][0]["title"], "Plates")  # nor is the old draft
 
     def test_title_of_an_existing_note_is_changed(self):
-        (self.vault / "03_Knowledge/Plates.md").write_text("mine")
+        (self.vault / "03_Knowledge/Plates.md").write_text("mine", encoding="utf-8")
         self.assertEqual(self.run_drop()[0]["notes"][0]["title"], "Plates (new)")
 
     def test_same_content_is_not_converted_twice(self):
@@ -497,8 +497,8 @@ class JobTests(Base):
     def test_folder_is_one_job_with_unique_names(self):
         for sub in ("a", "b"):
             (self.drop / "motion" / sub).mkdir(parents=True)
-            (self.drop / "motion" / sub / "n.md").write_text(f"text {sub}")
-        (self.drop / "motion" / ".hidden").write_text("x")
+            (self.drop / "motion" / sub / "n.md").write_text(f"text {sub}", encoding="utf-8")
+        (self.drop / "motion" / ".hidden").write_text("x", encoding="utf-8")
         job = convert.run_all(log=lambda s: None)[0]
         self.assertEqual([s["name"] for s in job["sources"]], ["n.md", "b-n.md"])
         self.assertEqual([s["rel"] for s in job["sources"]], ["a/n.md", "b/n.md"])
@@ -514,7 +514,7 @@ class JobTests(Base):
         (group / "img/setup.png").write_bytes(b"setup")
         (group / "photo.jpg").write_bytes(b"a real page")
         (group / "n.md").write_text("![[vault.png|300]] ![[public.png]] ![s](img/setup.png) ![[../../../06_Private/x.png]] "
-                                    "![[gone.png]] ![w](https://a.org/w.png)")
+                                    "![[gone.png]] ![w](https://a.org/w.png)", encoding="utf-8")
         with mock.patch.object(cc.qwen, "PRIVATE", [self.vault / "06_Private"]):
             job, _ = convert.new_job([group], dropped="lab")
         self.assertEqual([s["name"] for s in job["sources"]], ["n.md", "photo.jpg"])  # setup.png is not a page
@@ -529,7 +529,7 @@ class JobTests(Base):
     def test_private_and_links_refused(self):
         secret = self.vault / "06_Private"
         secret.mkdir()
-        (secret / "diary.md").write_text("secret")
+        (secret / "diary.md").write_text("secret", encoding="utf-8")
         os.symlink(secret / "diary.md", self.drop / "link.md")
         self.assertEqual(convert.drop_entries(), [])
         with mock.patch.object(cc.qwen, "PRIVATE", [secret]):
@@ -578,9 +578,9 @@ class JobTests(Base):
 
     def test_folder_with_a_new_file_replaces_its_old_draft(self):
         (self.drop / "motion").mkdir()
-        (self.drop / "motion/1.md").write_text("one")
+        (self.drop / "motion/1.md").write_text("one", encoding="utf-8")
         first = convert.run_all(log=lambda s: None)[0]
-        (self.drop / "motion/2.md").write_text("two")
+        (self.drop / "motion/2.md").write_text("two", encoding="utf-8")
         second = convert.run_all(log=lambda s: None)[0]
         self.assertNotEqual(first["id"], second["id"])
         self.assertEqual(convert.load(first["id"])["status"], "replaced")
@@ -618,60 +618,60 @@ class DecisionTests(Base):
     def test_approve_files_note_pictures_pdf_and_originals(self):
         job = self.run_drop()[0]
         path = cc.STAGING / job["id"] / "Plates.md"
-        path.write_text(path.read_text() + "\nMy own edit.\n")
+        path.write_text(path.read_text(encoding="utf-8") + "\nMy own edit.\n", encoding="utf-8")
         self.assertEqual(convert.approve("plates"), "filed: 03_Knowledge/Physics/Plates.md")
-        md = (self.vault / "03_Knowledge/Physics/Plates.md").read_text()
+        md = (self.vault / "03_Knowledge/Physics/Plates.md").read_text(encoding="utf-8")
         self.assertIn("My own edit.", md)
         self.assertNotIn("target:", md)
         self.assertNotIn("job:", md)
         self.assertIn("source:", md)
         self.assertTrue((cc.ATTACH / "a-fig-1.png").exists())
         self.assertTrue((self.vault / "03_Knowledge/Physics/_export/Plates.pdf").exists())
-        self.assertEqual((cc.ORIGINALS / job["id"] / "rough.md").read_text(), "field 42")
+        self.assertEqual((cc.ORIGINALS / job["id"] / "rough.md").read_text(encoding="utf-8"), "field 42")
         self.assertFalse((self.drop / "rough.md").exists())
         self.assertFalse((cc.STAGING / job["id"]).exists())
         self.assertEqual(convert.load(job["id"])["status"], "filed")
 
     def test_folder_is_moved_whole(self):
         (self.drop / "motion").mkdir()
-        (self.drop / "motion/n.md").write_text("text")
-        (self.drop / "motion/.keep").write_text("skipped but not lost")
+        (self.drop / "motion/n.md").write_text("text", encoding="utf-8")
+        (self.drop / "motion/.keep").write_text("skipped but not lost", encoding="utf-8")
         job = convert.run_all(log=lambda s: None)[0]
         convert.approve("Plates")
-        self.assertEqual((cc.ORIGINALS / job["id"] / ".keep").read_text(), "skipped but not lost")
+        self.assertEqual((cc.ORIGINALS / job["id"] / ".keep").read_text(encoding="utf-8"), "skipped but not lost")
 
     def test_changed_original_is_left_in_place(self):
         job = self.run_drop()[0]
-        (self.drop / "rough.md").write_text("newer text")
+        (self.drop / "rough.md").write_text("newer text", encoding="utf-8")
         convert.approve("Plates")
-        self.assertEqual((self.drop / "rough.md").read_text(), "newer text")
-        self.assertEqual((cc.ORIGINALS / job["id"] / "rough.md").read_text(), "field 42")
+        self.assertEqual((self.drop / "rough.md").read_text(encoding="utf-8"), "newer text")
+        self.assertEqual((cc.ORIGINALS / job["id"] / "rough.md").read_text(encoding="utf-8"), "field 42")
 
     def test_target_edited_in_frontmatter_and_escape_refused(self):
         job = self.run_drop()[0]
         path = cc.STAGING / job["id"] / "Plates.md"
-        good = path.read_text()
+        good = path.read_text(encoding="utf-8")
         for bad in ("../../outside", "06_Private", "/etc", "01_Daily"):
-            path.write_text(good.replace("target: 03_Knowledge/Physics", f"target: {bad}"))
+            path.write_text(good.replace("target: 03_Knowledge/Physics", f"target: {bad}"), encoding="utf-8")
             with self.assertRaises(cc.Refused, msg=bad):
                 convert.approve("Plates")
-        path.write_text(good.replace("target: 03_Knowledge/Physics", "target: 04_Sources"))
+        path.write_text(good.replace("target: 03_Knowledge/Physics", "target: 04_Sources"), encoding="utf-8")
         self.assertEqual(convert.approve("Plates"), "filed: 04_Sources/Plates.md")
 
     def test_never_overwrites_a_note(self):
         self.run_drop()
         there = self.vault / "03_Knowledge/Physics/Plates.md"
-        there.write_text("mine")
+        there.write_text("mine", encoding="utf-8")
         with self.assertRaises(cc.Refused):
             convert.approve("Plates")
-        self.assertEqual(there.read_text(), "mine")
+        self.assertEqual(there.read_text(encoding="utf-8"), "mine")
 
     def test_reject_writes_again_with_the_reason(self):
         self.run_drop()
         convert.reject("Plates", "keep my drawing labels")
         job = convert.run_all(log=lambda s: None)[0]
         self.assertEqual(job["status"], "ready")
-        self.assertIn("keep my drawing labels", (cc.STAGING / job["id"] / "Plates.md").read_text())
+        self.assertIn("keep my drawing labels", (cc.STAGING / job["id"] / "Plates.md").read_text(encoding="utf-8"))
         self.assertTrue(list(convert.job_dir(job["id"]).glob("old-*")))  # the first version is kept
 
     def test_drop_keeps_originals_and_does_not_come_back(self):
@@ -691,7 +691,7 @@ class MergeTests(Base):
     def setUp(self):
         super().setUp()
         self.old = self.vault / "03_Knowledge/Physics/Capacitors.md"
-        self.old.write_text("---\ntags: [physics]\n---\n## Idea\n\nOld words.\n")
+        self.old.write_text("---\ntags: [physics]\n---\n## Idea\n\nOld words.\n", encoding="utf-8")
 
         def job(read, **kw):
             out = fake_job(read)
@@ -705,32 +705,32 @@ class MergeTests(Base):
     def test_merge_proposal_then_approve(self):
         job = self.run_drop()[0]
         self.assertEqual(job["notes"][0]["title"], "Capacitors (merge proposal)")
-        self.assertNotIn("New words", self.old.read_text())  # nothing happens before your OK
+        self.assertNotIn("New words", self.old.read_text(encoding="utf-8"))  # nothing happens before your OK
         convert.approve("Capacitors")
-        self.assertEqual(self.old.read_text(), "---\ntags: [physics]\n---\n## Idea\n\nOld words.\n\n## New part\n\nNew words.\n")
-        backup = json.loads((convert.job_dir(job["id"]) / "backup-1.json").read_text())
+        self.assertEqual(self.old.read_text(encoding="utf-8"), "---\ntags: [physics]\n---\n## Idea\n\nOld words.\n\n## New part\n\nNew words.\n")
+        backup = json.loads((convert.job_dir(job["id"]) / "backup-1.json").read_text(encoding="utf-8"))
         self.assertNotIn("New words", backup["text"])
 
     def test_merge_refused_when_the_note_changed_meanwhile(self):
         self.run_drop()
-        self.old.write_text(self.old.read_text() + "typed later\n")
+        self.old.write_text(self.old.read_text(encoding="utf-8") + "typed later\n", encoding="utf-8")
         with self.assertRaises(cc.Refused):
             convert.approve("Capacitors")
-        self.assertIn("typed later", self.old.read_text())
+        self.assertIn("typed later", self.old.read_text(encoding="utf-8"))
 
 
 class PublicTests(Base):
     def edit(self, extra):
         job = self.run_drop()[0]
         path = cc.STAGING / job["id"] / "Plates.md"
-        path.write_text(path.read_text() + extra)
+        path.write_text(path.read_text(encoding="utf-8") + extra, encoding="utf-8")
 
     def test_copy_has_no_originals_or_dead_links(self):
         self.edit("\nSee [[Some private note]].\n\n> [!quote]- Original pages\n> ![[page-1.jpg]]\n")
         with mock.patch.object(convert.subprocess, "run") as run:
             convert.approve("Plates", public="04 Lessons")
         self.assertIn("-strip", run.call_args_list[0][0][0])
-        md = (self.pv / "04 Lessons/Plates.md").read_text()
+        md = (self.pv / "04 Lessons/Plates.md").read_text(encoding="utf-8")
         for gone in ("Original pages", "page-1", "[[Some", "source:", "job:", "reader:"):
             self.assertNotIn(gone, md)
         self.assertTrue(convert.staged())  # still waits for your own vault
@@ -780,7 +780,7 @@ class FrontmatterTests(unittest.TestCase):
     def test_settled(self):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / "a.md"
-            f.write_text("x")
+            f.write_text("x", encoding="utf-8")
             self.assertFalse(convert.settled(f))
             os.utime(f, (time.time() - 60,) * 2)
             self.assertTrue(convert.settled(f))

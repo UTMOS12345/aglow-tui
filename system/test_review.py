@@ -29,7 +29,7 @@ class Dashboard(unittest.IsolatedAsyncioTestCase):
         for d in ("00_Inbox", "01_Daily", "03_Knowledge", "99_System"):
             (root / "vault" / d).mkdir(parents=True)
         (root / "vault" / "03_Knowledge" / "Kalda.md").write_text(
-            "# PR 5 – Block\n\n**Problem.** Find the friction.\n\n**Solution.**\n\nthe secret\n\n^idea-7\n")
+            "# PR 5 – Block\n\n**Problem.** Find the friction.\n\n**Solution.**\n\nthe secret\n\n^idea-7\n", encoding="utf-8")
         none = root / "none"
         self.cfg = {"paths": {"vault": root / "vault", **{k: none for k in (
             "timeline", "holiday_roadmap", "maker_dashboard", "main_plan", "physics_plan")}},
@@ -170,7 +170,7 @@ class Dashboard(unittest.IsolatedAsyncioTestCase):
         """w customizes the dashboard from every panel, so the memory panel must not take that key."""
         self.add("What tells you to change the frame?", "The support accelerates")
         lay = {"split": "columns", "groups": [{"size": 4, "panels": [{"name": "memory", "size": 4}, {"name": "schedule", "size": 4}]}]}
-        tui.CONF.write_text(tui.json.dumps({**tui.DEFAULTS, "dashboard": lay}))
+        tui.CONF.write_text(tui.json.dumps({**tui.DEFAULTS, "dashboard": lay}), encoding="utf-8")
         app = tui.AglowApp()
         async with app.run_test(size=(140, 45)) as pilot:
             await pilot.pause()

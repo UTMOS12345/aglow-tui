@@ -34,9 +34,9 @@ rules = []               # your own rules for the agent, one text each
 hubs = ["~/aglow-notes/plans"]   # folders the agent reads but never changes
 trust = "normal"         # "ask" = every change asks y/n; "normal" = small changes run at once and /undo takes them back, big ones ask; "full" = only what can't be taken back asks
 
-[qwen]                   # the local AI: llama-server (llama.cpp) with a chat model as a .gguf file
+[qwen]                   # the local AI: llama-server (llama.cpp) with a chat model as a .gguf file. `aglow ai` helps to choose one
 model = "~/models/Qwen4-35B-A3B-UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"
-options = ["-ngl", "99", "-ncmoe", "36", "-fa", "on", "-t", "8", "-c", "65536"]  # for 8 GB graphics memory; Aglow counts on a context of 64k
+options = ["-c", "65536"]      # Aglow counts on a context of 64k. llama-server itself decides how much goes to the graphics card
 port = 8091
 
 [night]

@@ -114,7 +114,7 @@ class ScreenTest(unittest.IsolatedAsyncioTestCase):
         from test_tui import DashboardTest
         asyncio.get_running_loop().set_debug(False)
         switch(self, "convert")
-        self.write = lambda data: self.conf.write_text(__import__("json").dumps(data))
+        self.write = lambda data: self.conf.write_text(__import__("json").dumps(data), encoding="utf-8")
         DashboardTest.setUp(self)
         app = tui.AglowApp()
         async with app.run_test(size=(150, 45)) as pilot:

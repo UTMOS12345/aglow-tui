@@ -51,7 +51,7 @@ class WorkTest(unittest.IsolatedAsyncioTestCase):
         self.set_clock("13:10")
         for target, name, value in [(tui, "datetime", Clock), (tui, "date", Today), (work, "datetime", Clock), (work, "date", Today), (tui.aglow, "date", Today),
                                     (tui.memory, "datetime", Clock), (tui.qwen, "STATE", root / "state"),
-                                    (work, "load_conf", lambda: json.loads(self.conf.read_text()))]:
+                                    (work, "load_conf", lambda: json.loads(self.conf.read_text(encoding="utf-8")))]:
             p = mock.patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -67,7 +67,7 @@ class WorkTest(unittest.IsolatedAsyncioTestCase):
         return work.read_log(self.cfg)
 
     def note(self, day=DAY):
-        return work.daily(self.cfg, day).read_text()
+        return work.daily(self.cfg, day).read_text(encoding="utf-8")
 
     def bar(self, app):
         return app.query_one("#status").render().plain
@@ -203,7 +203,7 @@ class WorkTest(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             self.assertNotIn("secret", self.note())
             private, = (self.cfg["paths"]["vault"] / "06_Private/Diary").iterdir()
-            self.assertIn("secret", private.read_text())
+            self.assertIn("secret", private.read_text(encoding="utf-8"))
 
     async def test_diary_that_cannot_be_saved_comes_back(self):
         async with self.run_app() as pilot:

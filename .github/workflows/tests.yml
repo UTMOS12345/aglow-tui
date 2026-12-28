@@ -1,0 +1,41 @@
+# The tests on a clean Linux and a clean Windows. They need no AI, no notes and no secrets.
+name: tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: The sandbox for commands of the AI
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: uv run run_tests.py
+      - name: Setup, a note and a search, as a person would do it (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          system/bin/aglow setup --yes
+          system/bin/j a quick note
+          system/bin/aglow search quick note
+          system/bin/aglow doctor || true
+          grep -r "quick note" ~/aglow-notes/vault/00_Inbox
+      - name: Setup, a note and a search, as a person would do it (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          system\bin\aglow setup --yes
+          system\bin\j a quick note
+          system\bin\aglow search quick note
+          system\bin\aglow doctor
+          if (-not (Select-String -Path "$HOME\aglow-notes\vault\00_Inbox\*.md" -Pattern "quick note")) { exit 1 }

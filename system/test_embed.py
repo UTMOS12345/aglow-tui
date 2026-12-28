@@ -78,8 +78,8 @@ class IndexTest(unittest.TestCase):
         self.root = Path(self.tmp.name) / "vault"
         self.root.mkdir()
         self.idx = Path(self.tmp.name) / "idx.json"
-        (self.root / "ff.md").write_text("A flip flop stores one bit on the clock edge.\n")
-        (self.root / "cap.md").write_text("A capacitor stores charge between two plates.\n")
+        (self.root / "ff.md").write_text("A flip flop stores one bit on the clock edge.\n", encoding="utf-8")
+        (self.root / "cap.md").write_text("A capacitor stores charge between two plates.\n", encoding="utf-8")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -102,7 +102,7 @@ class IndexTest(unittest.TestCase):
         calls = []
         embed.update([self.root], path=self.idx, post=fake_post(calls))
         f = self.root / "ff.md"
-        f.write_text("Now this note is about a serializer in DRF.\n")
+        f.write_text("Now this note is about a serializer in DRF.\n", encoding="utf-8")
         os.utime(f, (1, 1))
         (self.root / "cap.md").unlink()
         data, n = embed.update([self.root], path=self.idx, post=fake_post(calls))
@@ -112,7 +112,7 @@ class IndexTest(unittest.TestCase):
     def test_private_folder_never_indexed(self):
         priv = self.root / "06_Private"
         priv.mkdir()
-        (priv / "secret.md").write_text("A flip flop secret diary entry here.\n")
+        (priv / "secret.md").write_text("A flip flop secret diary entry here.\n", encoding="utf-8")
         with mock.patch.object(embed.qwen, "PRIVATE", [priv.resolve()]):
             data, _ = embed.update([self.root], path=self.idx, post=fake_post([]))
         self.assertFalse(any("06_Private" in k for k in data["files"]))
@@ -150,7 +150,7 @@ class IndexTest(unittest.TestCase):
         self.assertEqual(self.idx.read_bytes(), before)
 
     def test_corrupt_index_is_ignored(self):
-        self.idx.write_text("{not json")
+        self.idx.write_text("{not json", encoding="utf-8")
         self.assertEqual(embed.load(self.idx)["files"], {})
 
 
@@ -166,7 +166,7 @@ class FuseTest(unittest.TestCase):
 
     def test_hybrid_falls_back_without_ollama(self):
         with tempfile.TemporaryDirectory() as d:
-            Path(d, "n.md").write_text("flip flop note text\n")
+            Path(d, "n.md").write_text("flip flop note text\n", encoding="utf-8")
             with mock.patch.object(embed, "available", return_value=False):
                 res, note = embed.hybrid("flip", roots=[Path(d)], skip=())
         self.assertEqual(res[0][3], "words")

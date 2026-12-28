@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import machine  # noqa: E402
 import worker  # noqa: E402
 
 HOME = Path.home()
@@ -30,7 +31,7 @@ class Refused(Exception):
 
 
 def git(folder, *args, check=True):
-    r = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, timeout=120)
+    r = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, timeout=120, encoding="utf-8")
     if check and r.returncode:
         raise Refused(f"git {args[0]}: {(r.stderr or r.stdout).strip()[:300]}")
     return r.stdout.rstrip("\n")
@@ -44,6 +45,8 @@ class Copy:
 
     @classmethod
     def open(cls, task, main=None, folder=None):
+        if why := machine.no_sandbox():
+            raise Refused(f"{why}, and a change of Aglow must pass its tests first")
         main, folder = Path(main or MAIN), Path(folder or FOLDER)
         if folder.exists():
             branch = git(folder, "rev-parse", "--abbrev-ref", "HEAD")
@@ -84,7 +87,7 @@ class Copy:
         venv = self.main / ".venv"
         if (venv / "bin/python").exists():       # with Textual: the screens are tested too
             python, reads = str(venv / "bin/python"), [str(venv), str((venv / "bin/python").resolve().parents[1])]
-            reads += [str(p) for p in {Path(l.split("=", 1)[1].strip()).parent for l in (venv / "pyvenv.cfg").read_text().splitlines() if l.startswith("home")}]
+            reads += [str(p) for p in {Path(l.split("=", 1)[1].strip()).parent for l in (venv / "pyvenv.cfg").read_text(encoding="utf-8").splitlines() if l.startswith("home")}]
         job = {"workdir": str(self.folder), "read_dirs": list(dict.fromkeys(reads))}
 
         def run(file):
@@ -94,7 +97,7 @@ class Copy:
             where = f"{python} -W ignore -m unittest {self.words(file)}"
             cmd = f"export HOME=$(mktemp -d) PYTHONDONTWRITEBYTECODE=1; cd system && {where} 2>&1 | tail -n 40"       # /tmp of the sandbox: nothing they write stays
             try:
-                r = subprocess.run(worker.sandbox_cmd(cmd, job), capture_output=True, text=True, timeout=LIMIT)
+                r = subprocess.run(worker.sandbox_cmd(cmd, job), capture_output=True, text=True, timeout=LIMIT, encoding="utf-8")
             except subprocess.TimeoutExpired:
                 return 1, f"stopped after {LIMIT} s: {file.stem}"
             return r.returncode, r.stdout + r.stderr
@@ -131,7 +134,7 @@ class Copy:
         dirty = {l[3:].strip('"') for l in git(self.main, "status", "--porcelain").splitlines()}
         if both := changed & dirty:
             raise Refused(f"Aglow has changes that are not committed in the same files: {', '.join(sorted(both)[:5])}. Commit them first")
-        r = subprocess.run(["git", "-C", str(self.main), "merge", "--no-edit", self.branch], capture_output=True, text=True, timeout=120)
+        r = subprocess.run(["git", "-C", str(self.main), "merge", "--no-edit", self.branch], capture_output=True, text=True, timeout=120, encoding="utf-8")
         if r.returncode:
             subprocess.run(["git", "-C", str(self.main), "merge", "--abort"], capture_output=True, timeout=60)
             raise Refused("Aglow changed in the same lines meanwhile; nothing was merged")

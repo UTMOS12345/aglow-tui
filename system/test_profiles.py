@@ -43,7 +43,7 @@ class Base(unittest.TestCase):
 
     def own(self, name, text):
         (self.root / "profiles").mkdir(exist_ok=True)
-        (self.root / "profiles" / f"{name}.toml").write_text(text)
+        (self.root / "profiles" / f"{name}.toml").write_text(text, encoding="utf-8")
 
 
 class TypeTest(Base):
@@ -83,31 +83,31 @@ class UseTest(Base):
         said = self.use("maker")                                     # ib came with the old type, so it goes with it
         self.assertIn("ib is off now", said)
         self.assertNotIn("yours stays", said)
-        data = json.loads(self.tui.read_text())
+        data = json.loads(self.tui.read_text(encoding="utf-8"))
         self.assertEqual((data["schedule"], data["dashboard"]), (profiles.find("maker").schedule, profiles.find("maker").dashboard))
         self.use("full")
         self.assertEqual(place.settings()["screen"]["views"], [])
 
     def test_nothing_of_his_is_lost(self):
-        self.conf.write_text('# mine\n[plugins]\non = ["ib"]  # school\n\n[home]\ngoal = "Fair"\n')
+        self.conf.write_text('# mine\n[plugins]\non = ["ib"]  # school\n\n[home]\ngoal = "Fair"\n', encoding="utf-8")
         board = {"split": "rows", "groups": [{"size": 3, "panels": [dl.panel("inbox", 2)]}]}
         old = {"dashboard": board, "schedule": MINE, "shortcuts": [{"key": "x"}], "days": {"2027-01-01": MINE}, "other": 1}
-        self.tui.write_text(json.dumps(old))
+        self.tui.write_text(json.dumps(old), encoding="utf-8")
         said = self.use("maker")
-        new = json.loads(self.tui.read_text())
+        new = json.loads(self.tui.read_text(encoding="utf-8"))
         self.assertEqual({k: new[k] for k in ("schedule", "shortcuts", "days", "other")}, {k: old[k] for k in ("schedule", "shortcuts", "days", "other")})
         self.assertIn("yours stays", said)
-        self.assertEqual(json.loads((self.root / "tui.json.before").read_text()), old)
-        text = self.conf.read_text()
+        self.assertEqual(json.loads((self.root / "tui.json.before").read_text(encoding="utf-8")), old)
+        text = self.conf.read_text(encoding="utf-8")
         self.assertTrue(all(x in text for x in ("# mine", "# school", 'goal = "Fair"')), text)
         self.assertEqual(place.settings()["plugins"]["on"], ["ib"])                 # he switched it on himself, not a type
 
     def test_a_file_that_cannot_be_read_changes_nothing(self):
         for text in ("{broken", "[1, 2]"):
-            self.tui.write_text(text)
+            self.tui.write_text(text, encoding="utf-8")
             with self.assertRaisesRegex(profiles.Broken, "nothing was changed"):
                 self.use("student")
-            self.assertEqual((self.tui.read_text(), self.conf.exists()), (text, False))
+            self.assertEqual((self.tui.read_text(encoding="utf-8"), self.conf.exists()), (text, False))
 
     def test_a_missing_plugin(self):
         self.own("space", 'plugins = ["rocket"]')
@@ -116,7 +116,7 @@ class UseTest(Base):
         self.assertFalse(self.conf.exists() or self.tui.exists())
 
     def test_the_example_in_the_guide(self):
-        text = (place.CODE.parent / "docs/types.md").read_text()
+        text = (place.CODE.parent / "docs/types.md").read_text(encoding="utf-8")
         self.own("music", text.split("```toml\n")[1].split("```")[0])
         self.assertIn("Music", self.use("music"))
         p = profiles.find("music")
@@ -138,7 +138,7 @@ class ScreenTest(unittest.IsolatedAsyncioTestCase):
     async def test_every_type_opens_and_shows_only_its_screens(self):
         from test_tui import DashboardTest
         __import__("asyncio").get_running_loop().set_debug(False)
-        self.write = lambda data: self.conf.write_text(json.dumps(data))
+        self.write = lambda data: self.conf.write_text(json.dumps(data), encoding="utf-8")
         DashboardTest.setUp(self)
         cfg = tui.aglow.load_config()
         for target, attr, new in ((tui.qwen, "start", lambda *a: self.fail("a test must not start the model")), (tui.ChatPlate, "wake", lambda s: None)):
@@ -147,7 +147,7 @@ class ScreenTest(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(p.stop)
         for name, p in profiles.installed()[0].items():
             with self.subTest(name):
-                self.conf.write_text(profiles.new_tui(p, None)[0])
+                self.conf.write_text(profiles.new_tui(p, None)[0], encoding="utf-8")
                 cfg["screen"] = {"profile": name, "views": p.views}
                 app = tui.AglowApp()
                 async with app.run_test(size=(140, 42)) as pilot:
@@ -168,7 +168,7 @@ class ScreenTest(unittest.IsolatedAsyncioTestCase):
                     if "maker" not in app.views:
                         with self.assertRaisesRegex(tui.control.Refused, "is hidden"):
                             app.ui_view("maker")
-                self.assertIn("shortcuts", json.loads(self.conf.read_text()))        # what the type does not say is filled in
+                self.assertIn("shortcuts", json.loads(self.conf.read_text(encoding="utf-8")))        # what the type does not say is filled in
 
 
 if __name__ == "__main__":

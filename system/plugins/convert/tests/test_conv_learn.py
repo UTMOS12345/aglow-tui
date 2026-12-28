@@ -32,19 +32,19 @@ class LearnTests(unittest.TestCase):
         self.assertFalse(l.path().exists())
         self.assertEqual(l.learn("PR 2", "one rod here", "one bar here"), ["bar"])
         self.assertEqual(l.learn("PR 3", "one rod here", "one bar here"), [])
-        text = l.path().read_text()
+        text = l.path().read_text(encoding="utf-8")
         self.assertEqual(text.count("write “bar”, not “rod”"), 1)
         self.assertEqual((l.rules(), l.prompt()), ([], ""))
-        l.path().write_text(text.replace("- [ ]", "- [x]").replace("## Rules\n", "## Rules\n- Use SI units\n"))
+        l.path().write_text(text.replace("- [ ]", "- [x]").replace("## Rules\n", "## Rules\n- Use SI units\n"), encoding="utf-8")
         self.assertEqual(l.rules(), ["Use SI units", "write “bar”, not “rod”"])
         self.assertIn("- Use SI units\n", l.prompt())
 
     def test_a_deleted_suggestion_stays_deleted_and_his_text_stays(self):
         self.assertTrue(l.sent_back("PR 1", "keep my order"))
-        l.path().write_text(l.path().read_text().replace("- [ ] keep my order", "") + "\n## My own part\nhello\n")
+        l.path().write_text(l.path().read_text(encoding="utf-8").replace("- [ ] keep my order", "") + "\n## My own part\nhello\n", encoding="utf-8")
         self.assertFalse(l.sent_back("PR 2", "Keep my order"))
         self.assertTrue(l.sent_back("PR 2", "shorter titles"))
-        text = l.path().read_text()
+        text = l.path().read_text(encoding="utf-8")
         self.assertTrue(text.endswith("## My own part\nhello\n"))
         self.assertLess(text.index("shorter titles"), text.index("## My own part"))
 

@@ -28,13 +28,11 @@ a new × or H starts again, three ✓ in a row and it is his.
     aglow review timer on|off       run `remind` every evening
 """
 
-import fcntl
 import hashlib
 import json
 import os
 import re
 import secrets
-import shutil
 import statistics
 import subprocess
 import sys
@@ -49,6 +47,7 @@ from urllib.parse import quote, unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aglow  # noqa: E402
+import machine  # noqa: E402
 import fsrs   # noqa: E402
 import qwen   # noqa: E402
 
@@ -139,8 +138,7 @@ def learning_day(now=None):
 def locked():
     """One writer at a time: the dashboard, the timer and the night shift can meet."""
     qwen.STATE.mkdir(parents=True, exist_ok=True)
-    with open(qwen.STATE / "memory.lock", "w") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+    with machine.locked(qwen.STATE / "memory.lock"):
         yield
 
 
@@ -395,7 +393,7 @@ def link(text):
     Problems on Mechanics J.K#Idea 7 is a note, ~/Engineering/…/handbook.md#8. Clock is a file."""
     out = []
     for x in (x.strip() for x in text.split(",")):
-        if x.startswith(("~", "/")):
+        if x.startswith(("~", "/")) or re.match(r"[A-Za-z]:[\\/]", x):
             name, _, spot = x.partition("#")
             p = Path(name).expanduser()
             x = f"[{p.stem}]({p.as_uri()}{'#' * bool(spot)}{quote(spot, safe=':')})"
@@ -698,7 +696,7 @@ def note_file(cfg, c):
     """The note a card comes from, or None. A file of a hub is only read, never changed."""
     where = c.source or c.ideas
     if m := FILE.search(where):
-        p = Path(unquote(m[1]))
+        p = machine.from_link(m[1])
         return p if p.suffix in (".md", ".txt") and p.is_file() and not qwen.is_private(p) else None
     m = LINK.search(where)
     if not m:
@@ -850,6 +848,7 @@ def week(cfg, monday):
 # ---------- reminder ----------
 
 UNITS = Path("~/.config/systemd/user").expanduser()
+TASK = "Aglow reminder"
 
 
 def remind(cfg, now=None, send=None):
@@ -867,15 +866,16 @@ def remind(cfg, now=None, send=None):
     if (aglow.read(note) or "") == today.isoformat():
         return "already reminded"
     if send is None:
-        if not shutil.which("notify-send"):
-            return "notify-send is missing"
-        send = lambda title, body: subprocess.run(["notify-send", "-a", "Aglow", title, body], check=True, capture_output=True, timeout=10)
+        if not machine.can_notify():
+            return "this computer has no program for notifications (notify-send)"
+        send = machine.notify
     title = p.words or "one answer to write"
     lines = [f"About {p.minutes} min: " + "; ".join(brief_q(c) for c in (p.problems + p.cards)[:2])] if p.words else []
     lines += [f"To write: {brief_q(p.drafts[0])}"] if p.write else []
-    send(f"Memory: {title}", "\n".join([*lines, "Open aglow and press ="]))
+    if send(f"Memory: {title}", "\n".join([*lines, "Open aglow and press ="])) is False:
+        return "the notification did not work"                 # not written down: the next time it is tried again
     note.parent.mkdir(parents=True, exist_ok=True)
-    note.write_text(today.isoformat())
+    note.write_text(today.isoformat(), encoding="utf-8")
     return f"reminded: {title}"
 
 
@@ -885,7 +885,30 @@ def brief_q(c):
 
 def reminder(cfg):
     """The time of the reminder, or None when it is off."""
-    return options(cfg)["remind"] if (UNITS / "aglow-tui-memory.timer").exists() else None
+    return options(cfg)["remind"] if clock_file().exists() else None
+
+
+def clock_file():
+    """It is there while the reminder is on: the timer of systemd, or the task for the planner of Windows."""
+    return aglow.place.CONFIG / "reminder.xml" if machine.WINDOWS else UNITS / "aglow-tui-memory.timer"
+
+
+def windows_timer(cfg, on, run=None):
+    run, file = run or (lambda *a: subprocess.run(["schtasks", *a], check=True, capture_output=True, timeout=30)), clock_file()
+    if not on:
+        if file.exists():
+            run("/Delete", "/F", "/TN", TASK)
+            file.unlink()
+        return "reminder off"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    text = machine.daily_task(options(cfg)["remind"], [machine.quiet_python(), *machine.python(Path(__file__).resolve(), "remind")[1:]])
+    new = file.with_suffix(".new")
+    new.write_text(text, encoding="utf-16")
+    try:
+        run("/Create", "/F", "/TN", TASK, "/XML", str(new))
+        machine.replace(new, file)                    # only now it counts as on
+    finally:
+        new.unlink(missing_ok=True)
 
 
 def set_reminder(cfg, text, run=None):
@@ -903,8 +926,16 @@ def set_reminder(cfg, text, run=None):
     return timer(cfg, True, run)
 
 
+REMINDS = "reminder on, every day at {at} (not on rest days, not when you are done)"
+
+
 def timer(cfg, on, run=None):
-    run = run or (lambda *a: subprocess.run(["systemctl", "--user", *a], check=True, capture_output=True, text=True, timeout=30))
+    at = options(cfg)["remind"]
+    if on and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at):
+        raise ValueError(f"[memory] remind in config.toml is not a time: {at}")
+    if machine.WINDOWS:
+        return windows_timer(cfg, on, run) or REMINDS.format(at=at)
+    run = run or (lambda *a: subprocess.run(["systemctl", "--user", *a], check=True, capture_output=True, text=True, timeout=30, encoding="utf-8"))
     service, clock = UNITS / "aglow-tui-memory.service", UNITS / "aglow-tui-memory.timer"
     if not on:
         if clock.exists():
@@ -913,17 +944,14 @@ def timer(cfg, on, run=None):
         clock.unlink(missing_ok=True)
         run("daemon-reload")
         return "reminder off"
-    at = options(cfg)["remind"]
-    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", at):
-        raise ValueError(f"[memory] remind in config.toml is not a time: {at}")
     UNITS.mkdir(parents=True, exist_ok=True)
     service.write_text(f"[Unit]\nDescription=Aglow: remind of today's cards\n\n[Service]\nType=oneshot\n"
-                       f"ExecStart=/usr/bin/python3 -I \"{Path(__file__).resolve()}\" remind\n")
+                       f"ExecStart=/usr/bin/python3 -I \"{Path(__file__).resolve()}\" remind\n", encoding="utf-8")
     clock.write_text(f"[Unit]\nDescription=Aglow: remind of today's cards\n\n[Timer]\nOnCalendar=*-*-* {at}:00\nPersistent=true\n\n"
-                     "[Install]\nWantedBy=timers.target\n")
+                     "[Install]\nWantedBy=timers.target\n", encoding="utf-8")
     run("daemon-reload")
     run("enable", "--now", clock.name)
-    return f"reminder on, every day at {at} (not on rest days, not when you are done)"
+    return REMINDS.format(at=at)
 
 
 def main(argv=None):

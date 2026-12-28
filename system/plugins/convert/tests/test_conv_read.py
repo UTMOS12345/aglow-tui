@@ -387,7 +387,7 @@ class TestDocx(TempCase):
         make.mkdir()
         subprocess.run(["magick", "-size", "300x200", "xc:white", "-fill", "black", "-draw", "circle 150,100 150,150",
                         str(make / "p.png")], check=True)
-        (make / "w.md").write_text("Field $E=\\sigma/2$ and\n\n$$\\int_0^1 x\\,dx$$\n\n![Lens](p.png)\n")
+        (make / "w.md").write_text("Field $E=\\sigma/2$ and\n\n$$\\int_0^1 x\\,dx$$\n\n![Lens](p.png)\n", encoding="utf-8")
         subprocess.run(["pandoc", "w.md", "-o", str(self.src / "w.docx")], cwd=make, check=True)
         r = cr.read_source(self.src / "w.docx", self.work, no_reader)
         text = r["blocks"][0]["text"]
@@ -483,7 +483,7 @@ class TestPhotos(TempCase):
         self.assertGreater(w, h)                      # the 300x480 crop lies on its side now
         def dark(x, y):
             out = subprocess.run(["magick", str(page), "-crop", f"1x1+{x}+{y}", "-colorspace", "gray", "-format",
-                                  "%[fx:mean]", "info:"], capture_output=True, text=True, check=True).stdout
+                                  "%[fx:mean]", "info:"], capture_output=True, text=True, check=True, encoding="utf-8").stdout
             return float(out) < 0.5
         self.assertTrue(dark(450, 150))
         self.assertFalse(dark(150, 150))
@@ -494,7 +494,7 @@ class TestPhotos(TempCase):
     def test_dark_page_gets_white_paper_but_a_photo_of_a_thing_stays(self):
         def mean(file, crop):
             return float(subprocess.run(["magick", str(file), "-crop", crop, "+repage", "-colorspace", "gray", "-format",
-                                         "%[fx:mean]", "info:"], capture_output=True, text=True, check=True).stdout)
+                                         "%[fx:mean]", "info:"], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
         page = self.src / "dark.jpg"                  # grey paper that gets darker to the right, with thin dark lines
         subprocess.run(["magick", "-size", "900x1200", "gradient:#8a8a88-#4a4a49", "-fill", "none", "-stroke", "#151525",
                         "-strokewidth", "4", "-draw", "circle 450,500 450,350", "-draw", "line 100,900 700,900", str(page)], check=True)
@@ -776,7 +776,7 @@ class TestJob(TempCase):
         self.write("n.txt", "hello")
         with mock.patch("builtins.print") as out:
             cr.main([str(self.src / "n.txt"), "--out", str(self.work), "--no-vision"])
-        self.assertEqual(json.loads((self.work / "read.json").read_text())["blocks"][0]["text"], "hello")
+        self.assertEqual(json.loads((self.work / "read.json").read_text(encoding="utf-8"))["blocks"][0]["text"], "hello")
         self.assertIn("1 blocks, 0 figures, 0 pages pending", [c.args[0] for c in out.call_args_list])
 
 

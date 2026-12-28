@@ -15,6 +15,7 @@ import aglow
 import control
 import night
 import place
+import cli
 import plugins
 import qwen
 import work
@@ -70,9 +71,9 @@ class Base(unittest.TestCase):
     def make(self, name, toml='title = "Hello"\nabout = "says hi"\n', code=None, **files):
         d = self.root / "plugins" / name
         d.mkdir(parents=True)
-        (d / "plugin.toml").write_text(toml)
+        (d / "plugin.toml").write_text(toml, encoding="utf-8")
         for file, text in {**({"plugin": code} if code else {}), **files}.items():
-            (d / f"{file}.py").write_text(text)
+            (d / f"{file}.py").write_text(text, encoding="utf-8")
         return d
 
     def hello(self):
@@ -129,7 +130,7 @@ class RegistryTest(Base):
         self.make("hello")
         other = self.root / "own"
         (other / "hello").mkdir(parents=True)
-        (other / "hello/plugin.toml").write_text('title = "Other"')
+        (other / "hello/plugin.toml").write_text('title = "Other"', encoding="utf-8")
         reg = plugins.Registry(["hello"], [self.root / "plugins", other])
         self.assertEqual(reg.installed["hello"].title, "Hello")
         self.assertIn("already a plugin", reg.problems["hello"])
@@ -138,13 +139,13 @@ class RegistryTest(Base):
         names = {*control.VIEW_NAMES, *control.SAME_VIEW, *control.VIEWS_TEXT.split(" | "), *control.SOURCES}
         system = next(t for t in control.TOOLS if t["name"] == "system")["parameters"]["properties"]["action"]["enum"]
         names |= {a.split("_")[0] for a in system if a not in ("deadlines_file",)} | {n for n in control.NAMES if "_" not in n} | set(night.KINDS)
-        names |= set(re.findall(r'"\$1" = (\w+)', (place.CODE / "bin/aglow").read_text()))
+        names |= {*cli.AGLOW, "help"}
         self.assertEqual(names - plugins.RESERVED, set())
 
     def test_the_ones_that_come_with_aglow_are_fine(self):
         reg = plugins.Registry([d.name for d in (place.CODE / "plugins").iterdir() if (d / "plugin.toml").exists()], [place.CODE / "plugins"])
         reg.loaded()
-        self.assertEqual(reg.problems, {})
+        self.assertEqual(reg.problems, {n: why for n, p in reg.installed.items() if (why := p.elsewhere())})
         if tui:
             self.assertEqual(sorted(reg.panels()), sorted(reg.names("panel")))
 
@@ -152,7 +153,7 @@ class RegistryTest(Base):
         known = "|".join(d.name for d in (place.CODE / "plugins").iterdir() if (d / "plugin.toml").exists())
         for f in place.CODE.glob("*.py"):
             if not f.name.startswith("test_") and f.name not in ("plugins.py", "world.py"):
-                self.assertIsNone(re.search(rf"""aglow_plugin_|["']({known})(_\w+)?["']""", f.read_text()), f.name)
+                self.assertIsNone(re.search(rf"""aglow_plugin_|["']({known})(_\w+)?["']""", f.read_text(encoding="utf-8")), f.name)
 
 
 class GuideTest(Base):
@@ -160,7 +161,7 @@ class GuideTest(Base):
 
     def setUp(self):
         super().setUp()
-        text = (place.CODE.parent / "docs/plugins.md").read_text()
+        text = (place.CODE.parent / "docs/plugins.md").read_text(encoding="utf-8")
         blocks = {name: re.search(rf"`{re.escape(name)}`[^\n]*:\n\n```\w+\n(.*?)```", text[text.index("## A plugin with code"):], re.S)[1]
                   for name in ("plugin.toml", "plugin.py", "panel.py")}
         self.make("water", blocks["plugin.toml"], blocks["plugin.py"], panel=blocks["panel.py"])
@@ -181,7 +182,7 @@ class GuideTest(Base):
             self.assertEqual((panel.TITLE, panel.count()), ("water", "1 of 10 glasses"))
 
     def test_every_call_is_in_the_guide(self):
-        text = (place.CODE.parent / "docs/plugins.md").read_text()
+        text = (place.CODE.parent / "docs/plugins.md").read_text(encoding="utf-8")
         for name in vars(plugins.Api):
             if not name.startswith("_"):
                 self.assertIn(f"api.{name}(", text)
@@ -192,8 +193,8 @@ class VaultTest(Base):
         super().setUp()
         self.notes = self.root / "Physics notes"
         (self.notes / "diary").mkdir(parents=True)
-        (self.notes / "Friction.md").write_text("# Friction\n\nThe friction angle is arctan of mu.\n")
-        (self.notes / "diary/secret.md").write_text("friction flamingo\n")
+        (self.notes / "Friction.md").write_text("# Friction\n\nThe friction angle is arctan of mu.\n", encoding="utf-8")
+        (self.notes / "diary/secret.md").write_text("friction flamingo\n", encoding="utf-8")
         self.toml = f'title = "Physics"\n[vault]\nfolder = "{self.notes}"\nprivate = ["diary"]\nweight = 1.3\n'
 
     def test_settings_get_the_folder(self):
@@ -290,7 +291,7 @@ class ScreenTest(Base, unittest.IsolatedAsyncioTestCase):
     def app(self, reg):
         from test_tui import DashboardTest
         self.use(reg)
-        self.write = lambda data: self.conf.write_text(__import__("json").dumps(data))
+        self.write = lambda data: self.conf.write_text(__import__("json").dumps(data), encoding="utf-8")
         DashboardTest.setUp(self)
         return tui.AglowApp()
 
@@ -424,8 +425,16 @@ class DeepTest(Base):
         self.assertIn("no command moon", err.getvalue())
         self.assertIn("aglow plugin on hello", err.getvalue())
 
+    def test_one_that_only_works_on_another_system(self):
+        self.make("moonish", 'title = "M"\n[needs]\nsystems = ["moon"]\n', "raise SystemExit('it ran')")
+        reg = self.reg("moonish")
+        reg.loaded()
+        self.assertEqual((reg.on, reg.problems), ([], {"moonish": "works only on moon"}))
+        self.make("here", f'title = "H"\n[needs]\nsystems = ["{plugins.machine.SYSTEM}"]\n')
+        self.assertEqual(self.reg("here").on, ["here"])
+
     def test_what_is_missing(self):
-        self.make("needy", 'title = "N"\n[needs]\nprograms = ["sh", "no-such-program"]\npackages = ["no_such_package"]\ninstall = "uv sync"\n')
+        self.make("needy", 'title = "N"\n[needs]\nprograms = ["git", "no-such-program"]\npackages = ["no_such_package"]\ninstall = "uv sync"\n')
         said = self.reg().installed["needy"].missing()
         self.assertEqual(said, ["programs that are not there: no-such-program", "Python packages that are not there: no_such_package. Install them with: uv sync"])
 
@@ -468,18 +477,18 @@ class TerminalTest(Base):
     def test_own_settings_keep_their_comments(self):
         f = place.settings_file()
         f.parent.mkdir(parents=True)
-        f.write_text('# mine\n[plugins]  # here\non = []   # none yet\n\n[memory]\nminutes = 5\n')
+        f.write_text('# mine\n[plugins]  # here\non = []   # none yet\n\n[memory]\nminutes = 5\n', encoding="utf-8")
         self.run_it("on", "ib")
-        self.assertEqual(f.read_text(), '# mine\n[plugins]  # here\non = ["ib"]   # none yet\n\n[memory]\nminutes = 5\n')
+        self.assertEqual(f.read_text(encoding="utf-8"), '# mine\n[plugins]  # here\non = ["ib"]   # none yet\n\n[memory]\nminutes = 5\n')
         self.assertEqual((place.settings()["memory"]["minutes"], place.settings()["memory"]["retention"]), (5, 0.9))
 
     def test_a_list_over_several_lines_is_not_destroyed(self):
         f = place.settings_file()
         f.parent.mkdir(parents=True)
         text = '[plugins]\non = [\n  "ib",\n]\n'
-        f.write_text(text)
+        f.write_text(text, encoding="utf-8")
         self.assertEqual(self.run_it("off", "ib")[0], 1)
-        self.assertEqual(f.read_text(), text)
+        self.assertEqual(f.read_text(encoding="utf-8"), text)
 
 
 if __name__ == "__main__":

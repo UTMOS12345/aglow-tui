@@ -54,7 +54,7 @@ class Base(unittest.TestCase):
         return code, out.getvalue()
 
     def files(self):
-        return {str(p.relative_to(self.home)): p.read_text() if p.is_file() else None for p in self.home.rglob("*")}
+        return {str(p.relative_to(self.home)): p.read_text(encoding="utf-8") if p.is_file() else None for p in self.home.rglob("*")}
 
     def cfg(self, data=None):
         return {"paths": {k: place.expand(v, data) for k, v in place.settings()["paths"].items()}, "home": place.settings()["home"]}
@@ -69,7 +69,7 @@ class SetupTest(Base):
         self.assertEqual([p.name for p in self.cfg()["paths"].values() if not p.exists()], [])
         self.assertEqual((vault / "06_Private").stat().st_mode & 0o777, 0o700)
         self.assertEqual(place.own_settings(), {})                     # only comments: everything is standard
-        self.assertIn(str(CODE / "config.toml"), self.settings.read_text())
+        self.assertIn(str(CODE / "config.toml"), self.settings.read_text(encoding="utf-8"))
         self.assertIn("Start Aglow:", said)
 
     def test_again_changes_nothing(self):
@@ -82,14 +82,14 @@ class SetupTest(Base):
     def test_only_what_is_missing(self):
         self.run_it("--yes")
         notes = self.home / "aglow-notes"
-        (notes / "plans/Timeline.md").write_text("mine\n")
+        (notes / "plans/Timeline.md").write_text("mine\n", encoding="utf-8")
         (notes / "vault/Start here.md").unlink()                      # deleted on purpose
         (notes / "vault/04_Sources").rmdir()
         (notes / "plans/Projects.md").unlink()
-        self.settings.write_text("# mine\n[memory]\nminutes = 5\n")
+        self.settings.write_text("# mine\n[memory]\nminutes = 5\n", encoding="utf-8")
         self.assertEqual(self.run_it("--yes")[0], 0)
-        self.assertEqual((notes / "plans/Timeline.md").read_text(), "mine\n")
-        self.assertEqual(self.settings.read_text(), "# mine\n[memory]\nminutes = 5\n")
+        self.assertEqual((notes / "plans/Timeline.md").read_text(encoding="utf-8"), "mine\n")
+        self.assertEqual(self.settings.read_text(encoding="utf-8"), "# mine\n[memory]\nminutes = 5\n")
         self.assertEqual([(notes / p).exists() for p in ("vault/Start here.md", "vault/04_Sources", "plans/Projects.md")], [False, True, True])
 
     def test_show_makes_nothing(self):
@@ -108,12 +108,12 @@ class SetupTest(Base):
     def test_goal_when_the_timeline_is_there(self):
         """The plans are the user's: he gets the row to copy, the file stays."""
         self.run_it("--yes")
-        before = (self.home / "aglow-notes/plans/Timeline.md").read_text()
+        before = (self.home / "aglow-notes/plans/Timeline.md").read_text(encoding="utf-8")
         code, said = self.run_it("--yes", "--goal", "Fair", "--date", "2099-01-02")
         self.assertIn("| Jan 2, 2099 | goal | ⭐ Fair | A |", said)
-        self.assertEqual((self.home / "aglow-notes/plans/Timeline.md").read_text(), before)
+        self.assertEqual((self.home / "aglow-notes/plans/Timeline.md").read_text(encoding="utf-8"), before)
         self.assertEqual(place.settings()["home"]["goal"], "Fair")
-        (self.home / "aglow-notes/plans/Timeline.md").write_text(before + "| Jan 2, 2099 | goal | ⭐ Fair | A |\n")
+        (self.home / "aglow-notes/plans/Timeline.md").write_text(before + "| Jan 2, 2099 | goal | ⭐ Fair | A |\n", encoding="utf-8")
         self.assertNotIn("For you to do", self.run_it("--yes", "--goal", "Fair", "--date", "2099-01-02")[1])
 
     def test_goal_without_a_day(self):
@@ -136,7 +136,7 @@ class SetupTest(Base):
         old = self.home / "Obsidian/2024 Biology"
         (old / "My diary").mkdir(parents=True)
         (old / ".obsidian").mkdir()
-        (old / "Cell.md").write_text("A cell.\n")
+        (old / "Cell.md").write_text("A cell.\n", encoding="utf-8")
         before = {k: v for k, v in self.files().items()}
         code, said = self.run_it("--yes", "--notes", str(old), "--private", "My diary")
         self.assertEqual(code, 0, said)
@@ -148,22 +148,22 @@ class SetupTest(Base):
 
     def test_plugin(self):
         self.settings.parent.mkdir(parents=True)
-        self.settings.write_text('[plugins]\non = ["gone"]  # x\n')
+        self.settings.write_text('[plugins]\non = ["gone"]  # x\n', encoding="utf-8")
         self.assertEqual(self.run_it("--yes", "--plugin", "ib")[0], 0)
-        self.assertEqual(self.settings.read_text(), '[plugins]\non = ["gone", "ib"]  # x\n')
+        self.assertEqual(self.settings.read_text(encoding="utf-8"), '[plugins]\non = ["gone", "ib"]  # x\n')
         self.assertIn("no plugin called nothing", self.run_it("--yes", "--plugin", "nothing")[1])
 
     def test_own_places(self):
         """A path the user wrote himself is never made: it can be a typing mistake, or a disk that is not there."""
         (self.home / "Vault").mkdir()
         self.settings.parent.mkdir(parents=True)
-        self.settings.write_text(f'[paths]\nvault = "{self.home}/Vault"\ntimeline = "{self.home}/disk/Dates.md"\n')
+        self.settings.write_text(f'[paths]\nvault = "{self.home}/Vault"\ntimeline = "{self.home}/disk/Dates.md"\n', encoding="utf-8")
         code, said = self.run_it("--yes")
         self.assertEqual((code, (self.home / "disk").exists()), (0, False))
         self.assertIn("~/disk/Dates.md is not there", said)
         self.assertTrue((self.home / "Vault/00_Inbox").is_dir())
         self.assertFalse((self.home / "Vault/Start here.md").exists())
-        self.settings.write_text(f'[paths]\nvault = "{self.home}/disk/Vault"\n')
+        self.settings.write_text(f'[paths]\nvault = "{self.home}/disk/Vault"\n', encoding="utf-8")
         self.assertIn("your vault ~/disk/Vault is not there", self.run_it("--yes")[1])
         self.assertFalse((self.home / "disk").exists())
 
@@ -177,9 +177,9 @@ class RefuseTest(Base):
 
     def test_folders(self):
         (self.home / "vault/.obsidian").mkdir(parents=True)
-        (self.home / "file").write_text("x")
+        (self.home / "file").write_text("x", encoding="utf-8")
         (self.home / "Aglow/system").mkdir(parents=True)
-        (self.home / "Aglow/system/aglow.py").write_text("")
+        (self.home / "Aglow/system/aglow.py").write_text("", encoding="utf-8")
         (self.home / "dead").symlink_to(self.home / "nowhere")
         for part, folder in (("whole home folder", "~"), ("whole home folder", "/"), ("whole home folder", str(self.home.parent)), ("Obsidian vault already", "~/vault"),
                              ("not a folder", "~/file"), ("not a folder", "~/file/notes"), ("copy of the Aglow program", "~/Aglow"),
@@ -187,7 +187,7 @@ class RefuseTest(Base):
             with self.subTest(folder):
                 self.no(part, "--folder", folder)
 
-    @unittest.skipIf(os.geteuid() == 0, "root may write everywhere")
+    @unittest.skipIf(getattr(os, "geteuid", lambda: 0)() == 0, "root may write everywhere, and Windows has no read-only folders")
     def test_a_folder_that_is_locked(self):
         (self.home / "locked").mkdir(mode=0o500)
         self.no("you may not write in ~/locked", "--folder", "~/locked/notes")
@@ -211,12 +211,12 @@ class RefuseTest(Base):
 
     def test_settings_that_cannot_be_changed_safely(self):
         self.settings.parent.mkdir(parents=True)
-        self.settings.write_text('[plugins]\non = [\n  "x",\n]\n')
+        self.settings.write_text('[plugins]\non = [\n  "x",\n]\n', encoding="utf-8")
         self.no("by hand", "--plugin", "ib")
 
     def test_a_file_where_a_folder_should_be(self):
         (self.home / "aglow-notes/vault").mkdir(parents=True)
-        (self.home / "aglow-notes/vault/00_Inbox").write_text("x")
+        (self.home / "aglow-notes/vault/00_Inbox").write_text("x", encoding="utf-8")
         self.no("not a folder")
 
     def test_environment_wins(self):
@@ -230,28 +230,29 @@ class RefuseTest(Base):
 
 
 class InterviewTest(Base):
+    CONVERT = [""] if firstrun.machine.SYSTEM == "linux" else []          # the question about the converter: only where it runs
     def test_enter_everywhere(self):
-        code, said = self.run_it(answers=["", "", "", "", "", "", ""])          # folder, type, notes, goal, converter, ib, make it
+        code, said = self.run_it(answers=["", "", "", "", *self.CONVERT, "", ""])          # folder, type, notes, goal, converter, ib, make it
         self.assertEqual((code, self.left), (0, []), said)
         self.assertTrue((self.home / "aglow-notes/vault/00_Inbox").is_dir())
         self.assertEqual(place.own_settings(), {})
 
     def test_everything_answered_with_mistakes(self):
         (self.home / "old/diary").mkdir(parents=True)
-        code, said = self.run_it(answers=["~", "~/notes", "9", "Studnet", "", "~/oldd", "~/old", "dairy", "diary", "Fair", "someday", "2099-01-02", "n", "y", "y"])
+        code, said = self.run_it(answers=["~", "~/notes", "9", "Studnet", "", "~/oldd", "~/old", "dairy", "diary", "Fair", "someday", "2099-01-02", *self.CONVERT, "y", "y"])
         self.assertEqual((code, self.left), (0, []), said)
         self.assertEqual(place.own_settings(), {"notes": {"folder": "~/notes"}, "home": {"goal": "Fair"}, "plugins": {"on": ["ib", "old"]}})
         self.assertEqual(plugins.Registry(["old"]).private(), [self.home / "old/diary"])
 
     def test_a_type(self):
-        code, said = self.run_it(answers=["", "3", "", "", "", ""])      # folder, IB student, notes, goal, converter (ib comes with the type), make it
+        code, said = self.run_it(answers=["", "3", "", "", *self.CONVERT, ""])      # folder, IB student, notes, goal, converter (ib comes with the type), make it
         self.assertEqual((code, self.left), (0, []), said)
         own = place.own_settings()
         self.assertEqual((own["screen"]["profile"], own["plugins"]["on"], "chat" in own["screen"]["views"]), ("ib", ["ib"], True))
-        conf = __import__("json").loads(firstrun.aglow.tui_file().read_text())
+        conf = __import__("json").loads(firstrun.aglow.tui_file().read_text(encoding="utf-8"))
         self.assertIn({"start": "16:00", "end": "18:00", "label": "IB tasks", "source": "ib"}, conf["schedule"])
         self.assertIn("dashboard and day of the type IB student", said)
-        code, said = self.run_it(answers=["", "", "", ""])               # again: the type is not asked a second time
+        code, said = self.run_it(answers=["", "", *self.CONVERT, ""])               # again: the type is not asked a second time
         self.assertNotIn("Which type", said)
 
     def test_a_type_without_questions(self):
@@ -260,7 +261,7 @@ class InterviewTest(Base):
         self.assertIn("number from 1 to", self.run_it("--yes", "--profile", "moon")[1])
 
     def test_no_and_stopping_change_nothing(self):
-        for answers in (["", "", "", "", "", "", "n"], ["", ""], [""] * 6, ["", "4", "", "", "", "", "n"]):
+        for answers in (["", "", "", "", *self.CONVERT, "", "n"], ["", ""], ["", "", "", "", *self.CONVERT, ""], ["", "4", "", "", *self.CONVERT, "", "n"]):
             with self.subTest(answers):
                 code, said = self.run_it(answers=answers)
                 self.assertEqual((code, self.files()), (1, {}))
@@ -299,9 +300,9 @@ class PartsTest(Base):
         for key, fn in read.items():
             with self.subTest(key):
                 self.assertFalse(fn())
-                p, text = cfg["paths"][key], cfg["paths"][key].read_text()
+                p, text = cfg["paths"][key], cfg["paths"][key].read_text(encoding="utf-8")
                 example = "\n".join(l[2:] for l in text.splitlines() if l.startswith(">"))
-                p.write_text(text.replace("start:\n", "start: 2027-03-15\n", 1) + example + "\n")
+                p.write_text(text.replace("start:\n", "start: 2027-03-15\n", 1) + example + "\n", encoding="utf-8")
                 self.assertIn(want[key], str(fn()))
 
     def test_every_plan_of_the_settings_has_a_starter(self):
@@ -321,12 +322,12 @@ class PartsTest(Base):
     def test_notes_folder_in_the_settings(self):
         self.settings.parent.mkdir(parents=True)
         for text, folder in (("", self.home / "aglow-notes"), ("[notes]\n", self.home / "aglow-notes"), ('[notes]\nfolder = "/x/y"\n', Path("/x/y"))):
-            self.settings.write_text(text)
+            self.settings.write_text(text, encoding="utf-8")
             self.assertEqual(place._notes(), folder)
         with mock.patch.dict(os.environ, {"AGLOW_HOME": "/env"}):
             self.assertEqual(place._notes(), Path("/env"))
         for bad in ('folder = "notes"', "folder = 3"):
-            self.settings.write_text(f"[notes]\n{bad}\n")
+            self.settings.write_text(f"[notes]\n{bad}\n", encoding="utf-8")
             self.assertRaisesRegex(SystemExit, "full path", place._notes)
 
 
@@ -334,7 +335,7 @@ class WholeProgramTest(Base):
     """The real programs, each in its own process, after a setup with another notes folder."""
 
     def aglow(self, file, *args):
-        r = subprocess.run([sys.executable, "-I", str(CODE / file), *args], env={"HOME": str(self.home), "PATH": os.environ["PATH"]}, capture_output=True, text=True, timeout=60)
+        r = subprocess.run([sys.executable, "-I", str(CODE / file), *args], env={"HOME": str(self.home), "PATH": os.environ["PATH"]}, capture_output=True, text=True, timeout=60, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r.stdout
 
@@ -345,10 +346,10 @@ class WholeProgramTest(Base):
         self.assertNotRegex(doctor, r"! (path|vault|tui)")
         self.aglow("aglow.py", "capture", "an idea")
         self.aglow("aglow.py", "home")
-        self.assertIn("Fair in", (self.home / "My notes/vault/Home.md").read_text())
+        self.assertIn("Fair in", (self.home / "My notes/vault/Home.md").read_text(encoding="utf-8"))
         private = subprocess.run(
             [sys.executable, "-c", f"import sys; sys.path.insert(0, {str(CODE)!r}); import qwen, json; print(json.dumps([str(p) for p in qwen.PRIVATE]))"],
-            env={"HOME": str(self.home), "PATH": os.environ["PATH"]}, capture_output=True, text=True, timeout=60).stdout
+            env={"HOME": str(self.home), "PATH": os.environ["PATH"]}, capture_output=True, text=True, timeout=60, encoding="utf-8").stdout
         self.assertIn(str(self.home / "My notes/vault/06_Private"), json.loads(private))
         self.assertFalse((self.home / "aglow-notes").exists())
 

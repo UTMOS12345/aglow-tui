@@ -26,7 +26,7 @@ class RecallTests(unittest.TestCase):
         self.assertEqual(h["path"].name, "Friction.md")
         self.assertIn("steeper than the friction angle", h["text"])
         self.assertIn("Wedge", h["head"])
-        self.assertIn("steeper", "\n".join(h["path"].read_text().splitlines()[h["line"] - 1:]))
+        self.assertIn("steeper", "\n".join(h["path"].read_text(encoding="utf-8").splitlines()[h["line"] - 1:]))
         shown = recall.show([h])
         self.assertIn("Friction", shown)
         self.assertIn("steeper", shown)
@@ -76,7 +76,7 @@ class RecallTests(unittest.TestCase):
         chats.mkdir()
         (chats / "20261220-101010.json").write_text(json.dumps({"id": "20261220-101010", "title": "Bench supply", "saved": "2026-12-20T10:10:10", "messages": [
             {"role": "user", "content": "should I buy the bench supply first?"}, {"role": "assistant", "content": "The bench supply is on the A list, buy it before the scope."},
-            {"role": "tool", "content": "raw output zebra"}]}))
+            {"role": "tool", "content": "raw output zebra"}]}), encoding="utf-8")
         hits = self.b.search("bench supply before the scope", where="chats")
         self.assertIn("A list", hits[0]["text"])
         self.assertNotIn("zebra", " ".join(h["text"] for h in self.b.search("zebra", where="chats")))

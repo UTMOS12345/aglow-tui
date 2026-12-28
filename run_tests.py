@@ -8,12 +8,15 @@ Every test writes into a temporary folder. Your notes and settings are not read.
 """
 
 import ast
+import importlib.util
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -35,15 +38,27 @@ def part(file, i, n):
     return 0 if result.wasSuccessful() else 1
 
 
+def cannot_run(plugin):
+    """Why the tests of this plugin can't run here: another system, or something it needs is not there."""
+    needs, system = tomllib.loads((plugin / "plugin.toml").read_text(encoding="utf-8")).get("needs", {}), {"win32": "windows", "darwin": "mac"}.get(sys.platform, "linux")
+    if system not in needs.get("systems", [system]):
+        return "it does not work on this system"
+    gone = [p for p in needs.get("programs", []) if not shutil.which(p)] + [p for p in needs.get("packages", []) if not importlib.util.find_spec(p)]
+    return "missing " + ", ".join(gone) if gone else ""
+
+
 def main(words):
+    away = {d: why for d in SYSTEM.glob("plugins/*") if (d / "plugin.toml").exists() and (why := cannot_run(d))}
     files = [f for f in [*SYSTEM.glob("test_*.py"), *SYSTEM.glob("plugins/*/tests/test_*.py")]
-             if not words or any(w in f.relative_to(SYSTEM).as_posix() for w in words)]
+             if (not words or any(w in f.relative_to(SYSTEM).as_posix() for w in words)) and not any(d in f.parents for d in away)]
+    for d, why in away.items():
+        print(f"the tests of the plugin {d.name} are left out: {why}")
     if not files:
         print("no test file with " + " or ".join(words))
         return 1
     jobs = []
     for f in files:
-        tests = sum(isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) and x.name.startswith("test") for x in ast.walk(ast.parse(f.read_text())))
+        tests = sum(isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)) and x.name.startswith("test") for x in ast.walk(ast.parse(f.read_text(encoding="utf-8"))))
         n = max(1, min(6, f.stat().st_size // PIECE + 1, tests))
         jobs += [(f, i, n) for i in range(n)]
     jobs.sort(key=lambda j: -j[0].stat().st_size / j[2])
@@ -56,7 +71,7 @@ def main(words):
             f, i, n = job
             t = time.time()
             try:
-                r = subprocess.run([sys.executable, "-W", "ignore", __file__, "--part", str(f), str(i), str(n)], env=env, capture_output=True, text=True, timeout=300)
+                r = subprocess.run([sys.executable, "-X", "utf8", "-W", "ignore", __file__, "--part", str(f), str(i), str(n)], env=env, capture_output=True, text=True, timeout=300, encoding="utf-8")
                 return job, r.returncode, r.stdout + r.stderr, time.time() - t
             except subprocess.TimeoutExpired:
                 return job, 1, "stopped after 300 s", 300

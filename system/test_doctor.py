@@ -29,18 +29,18 @@ class DoctorTest(unittest.TestCase):
         }}
         for name, path in self.cfg["paths"].items():
             if name != "vault":
-                path.write_text("x")
+                path.write_text("x", encoding="utf-8")
         # every vault folder present
         for f in doctor.VAULT_FOLDERS:
             (self.vault / f).mkdir()
         # a model file that exists
         self.model = root / "model.gguf"
-        self.model.write_text("x")
+        self.model.write_text("x", encoding="utf-8")
         # a fake ROOT with a valid tui.json
         self.root = root / "system"
         self.root.mkdir()
         (self.root / "tui.json").write_text(json.dumps(
-            {"plates": [], "schedule": [], "shortcuts": []}))
+            {"plates": [], "schedule": [], "shortcuts": []}), encoding="utf-8")
         # neutral patches: all programs found, server healthy, night idle and not crashed
         self.patch("doctor.shutil.which", mock.Mock(return_value="/usr/bin/prog"))
         self.patch("doctor.qwen.MODEL", self.model)
@@ -110,10 +110,9 @@ class DoctorTest(unittest.TestCase):
 
     def test_program_missing_warn(self):
         with mock.patch.object(doctor.shutil, "which",
-                               mock.Mock(side_effect=lambda p: None if p == "fuzzel" else "/bin/" + p)):
+                               mock.Mock(side_effect=lambda p: None if p == "llama-server" else "/bin/" + p)):
             checks = doctor.check_programs()
-        fuzzel = self.by_name(checks, "program fuzzel")
-        self.assertEqual([c.level for c in fuzzel], ["warn"])
+        self.assertEqual([c.level for c in self.by_name(checks, "program llama-server")], ["warn"])
         self.assertEqual([c.level for c in self.by_name(checks, "program git")], ["ok"])
 
     # ---------- qwen server ----------
@@ -138,16 +137,16 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual([c.level for c in doctor.check_tui_config()], ["ok"])
 
     def test_tui_invalid_json_fail(self):
-        (self.root / "tui.json").write_text("{not json")
+        (self.root / "tui.json").write_text("{not json", encoding="utf-8")
         self.assertEqual([c.level for c in doctor.check_tui_config()], ["fail"])
 
     def test_tui_missing_keys_are_added_at_the_first_start(self):
-        (self.root / "tui.json").write_text('{"schedule": []}')          # as `aglow setup --profile student` leaves it
+        (self.root / "tui.json").write_text('{"schedule": []}', encoding="utf-8")          # as `aglow setup --profile student` leaves it
         check = doctor.check_tui_config()[0]
         self.assertEqual((check.level, "shortcuts: added when you open" in check.detail), ("ok", True))
 
     def test_tui_without_settings_fail(self):
-        (self.root / "tui.json").write_text("[1, 2]")
+        (self.root / "tui.json").write_text("[1, 2]", encoding="utf-8")
         self.assertEqual([c.level for c in doctor.check_tui_config()], ["fail"])
 
     # ---------- night shift ----------
@@ -178,14 +177,13 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(names[:len(self.cfg["paths"])],
                          [f"path {n}" for n in self.cfg["paths"]])
         self.assertEqual(names[len(self.cfg["paths"]):],
-                         ["vault folders", "qwen model", "program llama-server", "program bwrap",
-                          "program fuzzel", "program notify-send", "program kitty", "program git",
+                         ["vault folders", "qwen model", *[f"program {p}" for p in doctor.PROGRAMS],
                           "qwen server", "tui config", "plugins", "night shift", "memory", "work log"])
 
     def test_work_log(self):
         self.assertEqual([c.level for c in doctor.check_work(self.cfg)], ["ok"])
         doctor.work.log_path(self.cfg).parent.mkdir(parents=True, exist_ok=True)
-        doctor.work.log_path(self.cfg).write_text("broken\n")
+        doctor.work.log_path(self.cfg).write_text("broken\n", encoding="utf-8")
         self.assertEqual([c.level for c in doctor.check_work(self.cfg)], ["warn"])
 
     def test_memory(self):
@@ -193,7 +191,7 @@ class DoctorTest(unittest.TestCase):
         self.patch("doctor.memory.qwen.STATE", self.root)
         self.assertEqual([c.level for c in doctor.check_memory(self.cfg)], ["ok"])
         doctor.memory.add(self.cfg, "Physics", "Which question is this one", "an answer")
-        doctor.memory.log_path(self.cfg).write_text("broken\n")
+        doctor.memory.log_path(self.cfg).write_text("broken\n", encoding="utf-8")
         self.assertEqual([(c.level, c.name) for c in doctor.check_memory(self.cfg)],
                          [("ok", "memory"), ("warn", "memory log"), ("warn", "memory reminder")])
 

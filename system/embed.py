@@ -10,7 +10,6 @@ Private folders are never read (same rules as search.py).
 """
 
 import base64
-import fcntl
 import json
 import math
 import re
@@ -22,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aglow   # noqa: E402  (safe writing)
+import machine  # noqa: E402  (locks)
 import qwen    # noqa: E402  (STATE folder, privacy rules)
 import search  # noqa: E402  (file walking, BM25)
 
@@ -137,8 +137,7 @@ def update(roots, skip=(), path=None, post=None, log=None):
     One program at a time: a second one waits, then finds the work done instead of doing it again."""
     lock_file = Path(path or INDEX).with_suffix(".lock")
     lock_file.parent.mkdir(parents=True, exist_ok=True)
-    with lock_file.open("w") as lock:              # the TUI, the night shift and the converter can overlap
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with machine.locked(lock_file):                # the TUI, the night shift and the converter can overlap
         return _update(roots, skip, path, post, log)
 
 

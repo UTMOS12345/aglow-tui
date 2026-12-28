@@ -54,10 +54,10 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
         asyncio.get_running_loop().set_debug(False)     # unittest turns it on: slow, and it prints every slow step
 
     def write(self, data):
-        self.conf.write_text(json.dumps(data))
+        self.conf.write_text(json.dumps(data), encoding="utf-8")
 
     def saved(self):
-        return json.loads(self.conf.read_text())
+        return json.loads(self.conf.read_text(encoding="utf-8"))
 
     def run_app(self, size=(170, 45)):
         return tui.AglowApp().run_test(size=size)
@@ -98,10 +98,10 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
             with mock.patch.object(tui.review, "open_file") as go, mock.patch.object(app, "notify") as said:
                 app.open_plan("timeline")
                 self.assertIn("aglow setup", said.call_args[0][0])
-                app.cfg["paths"]["timeline"].write_text("# Timeline\n")
+                app.cfg["paths"]["timeline"].write_text("# Timeline\n", encoding="utf-8")
                 app.open_plan("timeline")
             self.assertEqual(go.call_args[0][0], app.cfg["paths"]["timeline"])
-            app.cfg["paths"]["maker_dashboard"].write_text("| Project | Stage | Next action | Blocked | Expected |\n|---|---|---|---|---|\n| Arm | Build | Test it | | |\n")
+            app.cfg["paths"]["maker_dashboard"].write_text("| Project | Stage | Next action | Blocked | Expected |\n|---|---|---|---|---|\n| Arm | Build | Test it | | |\n", encoding="utf-8")
             panel = next(p for p in app.query(tui.MakerPlate))
             panel.reload()
             self.assertFalse(panel.query_one(".empty").display)
@@ -363,7 +363,7 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
             self.replies.append("ok, it stays")
             await pilot.press("n")                                               # no enter
             await self.until(lambda: not self.p.busy and not self.p.asst.pending and not self.replies)
-            self.assertIn("Lunch", self.w.conf.read_text())
+            self.assertIn("Lunch", self.w.conf.read_text(encoding="utf-8"))
             await self.say("remove lunch really", [call("schedule", action="remove", label="Lunch")])
             self.replies.append("gone")
             await pilot.press("a")
@@ -446,7 +446,7 @@ class ChatTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_as_a_small_panel_on_the_dashboard(self):
         lay = {"split": "columns", "groups": [{"size": 6, "panels": ["chat"]}, {"size": 6, "panels": ["schedule"]}]}
-        self.w.conf.write_text(json.dumps({**json.loads(self.w.conf.read_text()), "dashboard": lay}))
+        self.w.conf.write_text(json.dumps({**json.loads(self.w.conf.read_text(encoding="utf-8")), "dashboard": lay}), encoding="utf-8")
         async with tui.AglowApp().run_test(size=(240, 45)) as self.pilot:
             await self.pilot.pause(0.2)
             small = self.pilot.app.query_one("#dash").query_one(tui.ChatPlate)

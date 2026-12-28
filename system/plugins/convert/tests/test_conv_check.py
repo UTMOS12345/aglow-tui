@@ -1185,7 +1185,7 @@ class BooksTest(unittest.TestCase):
         self.addCleanup(p.stop)
 
     def add(self, name, texts):
-        (self.books / name).write_text(name + str(len(texts)))
+        (self.books / name).write_text(name + str(len(texts)), encoding="utf-8")
         self.texts[name] = texts
 
     def quiet(self, *a):
@@ -1225,7 +1225,7 @@ class BooksTest(unittest.TestCase):
                 done.append("fail")
                 raise OSError("bad page")
             done.append(i)
-            out.write_text(f"scanned page {i} on capacitors with 3 statvolt of potential difference between plates")
+            out.write_text(f"scanned page {i} on capacitors with 3 statvolt of potential difference between plates", encoding="utf-8")
         with mock.patch.object(cc_, "ocr_page", page):
             self.assertEqual(cc_.ocr_books(self.books, log=self.quiet, jobs=1), 2)
             self.assertEqual(cc_.ocr_books(self.books, log=self.quiet, jobs=1), 1)

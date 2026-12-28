@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# j — Aglow from any terminal.
-#   j "idea text"     capture into the inbox
-#   j home            refresh vault/Home.md
-#   j today           print today's brief
-#   j daily           create/refresh today's daily note
+# a quick note into the inbox: j buy a servo   (also: j home, j today, j daily)
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
-AGLOW="$ROOT/system/aglow.py"
-[ $# -eq 0 ] && set -- today
-case "$1" in
-  home|today|daily) exec python3 -I "$AGLOW" "$@" ;;
-  -h|--help) exec python3 -I "$AGLOW" --help ;;
-  *) exec python3 -I "$AGLOW" capture "$*" ;;
-esac
+exec python3 -I "$ROOT/system/cli.py" j "$@"

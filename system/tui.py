@@ -21,7 +21,6 @@ Chat:   the agent: it knows all notes and runs Aglow for you ("tick the first bl
         1-9 take a proposal · y n a answer a question · /morning /evening /inbox /week routines · /undo · /help all commands · esc leave the input
 """
 
-import asyncio
 import json
 import os
 import random
@@ -30,7 +29,6 @@ import subprocess
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from shlex import quote
 from urllib.parse import quote as url_quote
 
 from rich.text import Text
@@ -55,6 +53,7 @@ import assistant  # noqa: E402
 import control  # noqa: E402
 import night  # noqa: E402
 import firstrun  # noqa: E402
+import machine  # noqa: E402
 import place  # noqa: E402
 import plugins  # noqa: E402
 import profiles  # noqa: E402
@@ -81,13 +80,13 @@ DEFAULTS = {
     "dashboard": dl.default(),
     "schedule": profiles.standard().schedule,
     "shortcuts": [
-        {"key": "n", "label": "Nandgame", "cmd": "xdg-open https://nandgame.com"},
-        {"key": "h", "label": "HDLBits", "cmd": "xdg-open https://hdlbits.01xz.net"},
-        {"key": "a", "label": "Main plan", "cmd": f"xdg-open {quote(str(PATHS['main_plan']))}"},
-        {"key": "t", "label": "Timeline", "cmd": f"xdg-open {quote(str(PATHS['timeline']))}"},
-        {"key": "o", "label": "Obsidian: Aglow Home", "cmd": f"xdg-open 'obsidian://open?path={url_quote(str(PATHS['vault'] / 'Home.md'))}'"},
-        {"key": "c", "label": "Claude in my notes", "cmd": f"kitty -d {quote(str(place.DATA))} claude"},
-        {"key": "g", "label": "GitHub", "cmd": "xdg-open https://github.com"},
+        {"key": "n", "label": "Nandgame", "cmd": "open https://nandgame.com"},
+        {"key": "h", "label": "HDLBits", "cmd": "open https://hdlbits.01xz.net"},
+        {"key": "a", "label": "Main plan", "cmd": f"open {machine.quoted(PATHS['main_plan'])}"},
+        {"key": "t", "label": "Timeline", "cmd": f"open {machine.quoted(PATHS['timeline'])}"},
+        {"key": "o", "label": "Obsidian: Aglow Home", "cmd": f"open obsidian://open?path={url_quote(str(PATHS['vault'] / 'Home.md'))}"},
+        {"key": "c", "label": "Claude in my notes", "cmd": machine.terminal(place.DATA, "claude")},
+        {"key": "g", "label": "GitHub", "cmd": "open https://github.com"},
     ],
 }
 
@@ -110,7 +109,7 @@ MONO = Theme(
 
 def load_json(path, default):
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default
 
@@ -126,8 +125,7 @@ def hm(s):
 
 
 def run_detached(cmd):
-    subprocess.Popen(cmd, shell=True, start_new_session=True,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    machine.shell(cmd)
 
 
 # ───────────────────────── modal screens ─────────────────────────
@@ -227,9 +225,7 @@ class SearchScreen(ModalScreen):
     def action_open_file(self) -> None:
         r = self.selected()
         if r:
-            subprocess.Popen(["xdg-open", str(r[1])], start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self.app.notify(f"opened {r[1].name}")
+            self.app.notify(f"opened {r[1].name}" if machine.open_target(r[1]) else f"there is no program to open {r[1].name}")
 
     def action_close(self) -> None:
         self.dismiss(None)
@@ -522,7 +518,7 @@ class AgentsPlate(Plate):
         out = []
         for d in sorted(worker.JOBS.glob("*"))[::-1][:20]:
             try:
-                out.append(json.loads((d / "job.json").read_text()))
+                out.append(json.loads((d / "job.json").read_text(encoding="utf-8")))
             except (OSError, ValueError):
                 pass
         return out
@@ -625,7 +621,7 @@ class AgentsPlate(Plate):
         res = worker.JOBS / self.sel / "result.md"
         if res.exists():
             live.write(Text("── report ──", style="bold"))
-            live.write(Text(res.read_text().strip()))
+            live.write(Text(res.read_text(encoding="utf-8").strip()))
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         self.action_open()
@@ -1110,7 +1106,7 @@ class ChatPlate(Plate):
                 self.note("  no work folder (/cd <folder>)")
             else:
                 from rich.syntax import Syntax
-                r = subprocess.run(["git", "-C", str(a.workdir), "diff"], capture_output=True, text=True)
+                r = subprocess.run(["git", "-C", str(a.workdir), "diff"], capture_output=True, text=True, encoding="utf-8")
                 out = r.stdout.strip() or r.stderr.strip() or "no changes"
                 self.add(Static(Syntax(out[:12000], "diff", theme="ansi_dark", background_color="default"),
                                 classes="m-tool"))
@@ -1427,7 +1423,7 @@ class ShortcutsPlate(Plate):
             self.app.notify(f"added: space {r['key']} → {r['label'] or r['cmd']}")
         self.app.push_screen(FormScreen("add shortcut", [
             ("key", "one key, e.g. k"), ("label", "label, e.g. KiCad"),
-            ("cmd", "command, e.g. kicad  ·  xdg-open https://…  ·  kitty -d ~/dir nvim")]), done)
+            ("cmd", "command, e.g. kicad  ·  open https://…  ·  open ~/notes/plan.md")]), done)
 
     def action_delete(self) -> None:
         key = self.cursor_key()
@@ -2481,7 +2477,7 @@ class AglowApp(App):
     # ---------- actions ----------
 
     def open_plan(self, name):
-        """The file of a panel in his editor. It must be there: xdg-open says nothing about a missing one."""
+        """The file of a panel in his editor. It must be there: the system says nothing about a missing one."""
         f = self.cfg["paths"][name]
         if f.exists():
             review.open_file(f, obsidian=False)
@@ -2683,5 +2679,5 @@ if __name__ == "__main__":
     if firstrun.needed() and sys.stdin.isatty():         # the very first start
         if firstrun.main([], opens=True):
             sys.exit(1)
-        os.execv(sys.executable, [sys.executable, *sys.argv])      # again, with the new settings
+        machine.again()                                  # with the new settings
     AglowApp().run()

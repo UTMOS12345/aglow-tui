@@ -88,7 +88,7 @@ class LiveBase(Base):
         def make(title, notes, out, assets, overview="", facts=""):
             self.made.append([t for t, _ in notes])
             for end in ("pdf", "tex"):
-                (Path(out) / f"{title}.{end}").write_text(f"{end} {len(self.made)}")
+                (Path(out) / f"{title}.{end}").write_text(f"{end} {len(self.made)}", encoding="utf-8")
             return {"ok": True, "pdf": str(Path(out) / f"{title}.pdf"), "tex": None, "warnings": []}
         p = mock.patch("aglow_plugin_convert.conv_book.make", make)
         p.start()
@@ -112,24 +112,24 @@ class SyncTests(LiveBase):
         note, pdf = self.physics / "rough.md", self.physics / "_export/rough.pdf"
         n = len(self.made)
         self.assertEqual((convert.sync(**self.quiet), len(self.made)), ([], n))      # nothing changed
-        note.write_text(note.read_text() + "corrected\n")
+        note.write_text(note.read_text(encoding="utf-8") + "corrected\n", encoding="utf-8")
         self.assertEqual(convert.sync(**self.quiet), [])                             # he is still writing
         self.later(note)
         self.assertEqual(convert.sync(**self.quiet), ["rough"])
-        self.assertEqual(pdf.read_text(), f"pdf {n + 1}")
-        self.assertIn("corrected", (self.pv / "04 Lessons/rough.md").read_text())
-        self.assertEqual((self.pv / "04 Lessons/_export/rough.pdf").read_text(), f"pdf {n + 1}")
+        self.assertEqual(pdf.read_text(encoding="utf-8"), f"pdf {n + 1}")
+        self.assertIn("corrected", (self.pv / "04 Lessons/rough.md").read_text(encoding="utf-8"))
+        self.assertEqual((self.pv / "04 Lessons/_export/rough.pdf").read_text(encoding="utf-8"), f"pdf {n + 1}")
         self.assertEqual(convert.sync(**self.quiet), [])
-        note.write_text(note.read_text() + "and again\n")                         # what was copied is remembered
+        note.write_text(note.read_text(encoding="utf-8") + "and again\n", encoding="utf-8")                         # what was copied is remembered
         said = []
         self.assertEqual((convert.sync(log=said.append, now=True), [s for s in said if "!" in s]), (["rough"], []))
-        self.assertEqual((self.pv / "04 Lessons/_export/rough.pdf").read_text(), f"pdf {n + 2}")
+        self.assertEqual((self.pv / "04 Lessons/_export/rough.pdf").read_text(encoding="utf-8"), f"pdf {n + 2}")
 
     def test_only_one_sync_at_a_time(self):
         self.run_drop()
         convert.approve("Plates")
-        (self.physics / "Plates.md").write_text("changed")
-        with open(cc.STATE / "sync.lock", "w") as lock:
+        (self.physics / "Plates.md").write_text("changed", encoding="utf-8")
+        with open(cc.STATE / "sync.lock", "w", encoding="utf-8") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             self.assertEqual(convert.sync(now=True, **self.quiet), [])
         self.assertEqual(convert.sync(now=True, **self.quiet), ["Plates"])
@@ -140,12 +140,12 @@ class SyncTests(LiveBase):
         convert.publish_book("rough", "04 Lessons")
         (self.vault / "03_Knowledge/Mechanics").mkdir()
         moved = (self.physics / "rough.md").rename(self.vault / "03_Knowledge/Mechanics/rough.md")
-        moved.write_text(moved.read_text() + "new line\n")
-        (self.pv / "04 Lessons/rough.md").write_text("edited there")
+        moved.write_text(moved.read_text(encoding="utf-8") + "new line\n", encoding="utf-8")
+        (self.pv / "04 Lessons/rough.md").write_text("edited there", encoding="utf-8")
         said = []
         self.assertEqual(convert.sync(log=said.append, now=True), ["rough"])
         self.assertTrue((moved.parent / "_export/rough.pdf").is_file())
-        self.assertEqual((self.pv / "04 Lessons/rough.md").read_text(), "edited there")
+        self.assertEqual((self.pv / "04 Lessons/rough.md").read_text(encoding="utf-8"), "edited there")
         self.assertTrue(any("edited there" in s for s in said))
 
     def test_a_single_note(self):
@@ -153,7 +153,7 @@ class SyncTests(LiveBase):
         convert.approve("Plates")
         note = self.physics / "Plates.md"
         self.assertEqual(convert.sync(now=True, **self.quiet), [])
-        note.write_text(note.read_text() + "more\n")
+        note.write_text(note.read_text(encoding="utf-8") + "more\n", encoding="utf-8")
         self.assertEqual(convert.sync(now=True, **self.quiet), ["Plates"])
 
 
@@ -166,10 +166,10 @@ class OpenFactsTests(LiveBase):
                 "method": "none", "source": "", "note": "", "asked": False}
         job["notes"][0].update(open=[fact], checked="3 claims: 2 checked, 0 disputed, 1 not settled")
         convert.save(job)
-        self.assertIn("Inertial", law.read_text())
+        self.assertIn("Inertial", law.read_text(encoding="utf-8"))
         convert.approve_book("rough", to="03_Knowledge/Physics")
         note = self.physics / "rough.md"
-        before = note.read_text()
+        before = note.read_text(encoding="utf-8")
         self.assertEqual([n["title"] for _, n in convert.rechecks()], ["Laws"])
 
         def web(claims, ask):
@@ -178,7 +178,7 @@ class OpenFactsTests(LiveBase):
             return {"c7": {"status": "ok", "note": "", "source": "https://example.org/x"}}, []
         with mock.patch.object(PACK, "conv_check", real), mock.patch.object(real, "web_check", web):
             convert.recheck(log=lambda s: None)
-        md = note.read_text()
+        md = note.read_text(encoding="utf-8")
         self.assertIn("Inertial systems exist.[^n1-c7]", md)
         self.assertIn("[^n1-c7]: ✅", md)
         self.assertIn("3 facts checked, 0 disputed, 0 open", md)
@@ -192,7 +192,7 @@ class JoinTests(LiveBase):
         first = self.notebook()                                                      # from the file rough.md
         convert.approve_book("rough", to="03_Knowledge/Physics")
         note = self.physics / "rough.md"
-        note.write_text(note.read_text() + "\nmy own line\n")
+        note.write_text(note.read_text(encoding="utf-8") + "\nmy own line\n", encoding="utf-8")
         with self.assertRaisesRegex(cc.Refused, "already"):
             convert.new_job([cc.ORIGINALS / first["id"] / "rough.md"])               # the same page again
         base = test_convert.fake_job({"blocks": [{"source": "rough.md", "reader": "text"}]})["notes"][0]
@@ -200,9 +200,9 @@ class JoinTests(LiveBase):
         with mock.patch.object(conv_write, "write_job", lambda *a, **k: {"notes": new if k["joins"] else 1 / 0, "warnings": [], "notebook": True}):
             job = self.run_drop(text="page of PR 3")[0]
         self.assertEqual((job["joins"], job["status"]), (first["id"], "ready"))
-        self.assertNotIn("PR 3", note.read_text())                                   # nothing without his OK
+        self.assertNotIn("PR 3", note.read_text(encoding="utf-8"))                                   # nothing without his OK
         self.assertIn("1 new chapter(s) in rough.md: PR 3 – Wire", convert.approve_book("rough"))
-        md = note.read_text()
+        md = note.read_text(encoding="utf-8")
         self.assertIn("my own line", md)
         self.assertIn("| [[#PR 3 – Wire\\|PR 3 – Wire]] | Fact 1, Idea 3 |", md)
         self.assertIn("[[#Fact 1|Fact 1]]", md.split("# PR 3 – Wire")[-1])
@@ -214,7 +214,7 @@ class JoinTests(LiveBase):
         self.assertEqual(convert.fresh_entries(), [])
         convert.approve("Plates")
         self.assertEqual(convert.fresh_entries(), [])
-        (self.drop / "rough.md").write_text("two")
+        (self.drop / "rough.md").write_text("two", encoding="utf-8")
         self.assertEqual(convert.fresh_entries(), ["rough.md"])
 
 

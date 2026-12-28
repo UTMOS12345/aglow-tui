@@ -31,7 +31,7 @@ class IBTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "plan.json"
         self.tasks = Path(tmp.name) / "tasks.json"
-        self.tasks.write_text('{"generated_at": "2027-01-20T08:00:00+05:00"}')
+        self.tasks.write_text('{"generated_at": "2027-01-20T08:00:00+05:00"}', encoding="utf-8")
         self.data = {"generated_at": "2027-01-20T08:00:00+05:00", "tasks": [], "exams": [], "milestones": [],
                      "grades": [grade("Physics", 85.5, 6, 90.6, 7),
                                 grade("English B SL", 100.0, 7, 85.1, 7),
@@ -39,12 +39,12 @@ class IBTest(unittest.TestCase):
                                 grade("Theory of knowledge Core", 100.0, 7, 86.7, 7, diploma=False)]}
 
     def read(self):
-        self.path.write_text(json.dumps(self.data))
+        self.path.write_text(json.dumps(self.data), encoding="utf-8")
         return school.read(self.path, self.tasks, TODAY)
 
     def test_missing_or_broken_file(self):
         self.assertIsNone(school.read(self.path, self.tasks, TODAY))
-        self.path.write_text("{half")
+        self.path.write_text("{half", encoding="utf-8")
         self.assertIsNone(school.read(self.path, self.tasks, TODAY))
         self.assertIsNone(school.read(None, None, TODAY))
         self.assertEqual(school.render(None), ["_IB data not found._"])
@@ -101,7 +101,7 @@ class IBTest(unittest.TestCase):
 
     def test_stale(self):
         self.assertFalse(self.read()["stale"])
-        self.tasks.write_text('{"generated_at": "2027-01-18T08:00:00+05:00"}')
+        self.tasks.write_text('{"generated_at": "2027-01-18T08:00:00+05:00"}', encoding="utf-8")
         ib = self.read()  # the plan is from today, but ManageBac was read two days ago
         self.assertEqual((ib["stale"], ib["synced"]), (True, "2027-01-18 08:00"))
         self.tasks.unlink()
@@ -127,27 +127,26 @@ class IBTest(unittest.TestCase):
         self.read()
         new = {**self.data, "tasks": [task("Lab 4", "2027-01-23")]}
         new["grades"] = [{**self.data["grades"][0], "percent": 82.5}, *self.data["grades"][1:]]
-        (root / "new.json").write_text(json.dumps(new))
-        script = root / "sync.sh"
+        (root / "new.json").write_text(json.dumps(new), encoding="utf-8")
+        script = root / "sync.py"
         s = school.School(self.path, self.tasks, script, root / "state")
         self.assertEqual(s.sync(), (False, "there is no sync script (sync under [plugin.ib] in your settings)"))
-        script.write_text(f"#!/bin/sh\ncp {root}/new.json {self.path}\necho '{{\"generated_at\": \"new\"}}' > {self.tasks}\n")
-        script.chmod(0o755)
+        script.write_text(f"import shutil, pathlib\nshutil.copy({str(root / 'new.json')!r}, {str(self.path)!r})\npathlib.Path({str(self.tasks)!r}).write_text('{{\"generated_at\": \"new\"}}')\n", encoding="utf-8")
         ok, said = s.sync()
         self.assertTrue(ok, said)
         self.assertIn("Physics: 80.0% → 82.5%", said)
-        script.write_text("#!/bin/sh\nexit 2\n")
+        script.write_text("raise SystemExit(2)\n", encoding="utf-8")
         self.assertIn("login expired", s.sync()[1])
         with s.running:
             self.assertEqual(s.sync(), (False, "the update is already running"))
-        script.write_text("#!/bin/sh\nsleep 5\n")
+        script.write_text("import time\ntime.sleep(5)\n", encoding="utf-8")
         self.assertIn("in the background", s.sync(lambda: True)[1])
         self.assertFalse(s.running.locked())
 
     def test_everything_it_adds(self):
         today = date.today()
         self.data["tasks"] = [task("Pendulum", today.isoformat())]
-        self.path.write_text(json.dumps(self.data))
+        self.path.write_text(json.dumps(self.data), encoding="utf-8")
         reg = plugins.Registry(["ib"], [IB.parent], {"ib": {"plan": str(self.path), "tasks": str(self.tasks), "sync": "/x/sync.sh"}})
         self.assertIn("Pendulum", reg.look("ib"))
         self.assertIn("today: Physics: Pendulum", reg.task("ib", today))

@@ -33,7 +33,7 @@ class OutputTests(unittest.TestCase):
         self.vault = Path(tmp.name).resolve() / "vault"
         (self.vault / "03_Knowledge/Business").mkdir(parents=True)
         self.note = self.vault / "03_Knowledge/Business/Break even.md"
-        self.note.write_text(NOTE)
+        self.note.write_text(NOTE, encoding="utf-8")
         for k, v in {"VAULT": self.vault, "STAGING": self.vault / "00_Inbox/converted"}.items():
             p = mock.patch.object(cc, k, v)
             p.start()
@@ -55,18 +55,18 @@ class OutputTests(unittest.TestCase):
         said = o.make("cards", "break even", chat)
         self.assertIn("2 lines in 03_Knowledge/Business/_study/Break even – cards.md", said)
         self.assertIn("2 more were thrown away", said)
-        md = (self.note.parent / "_study/Break even – cards.md").read_text()
+        md = (self.note.parent / "_study/Break even – cards.md").read_text(encoding="utf-8")
         self.assertIn("Break-even output? :: $Q = \\frac{FC}{c}$\n", md)
-        self.assertEqual((self.note.parent / "_study/Break even – cards.tsv").read_text(),
+        self.assertEqual((self.note.parent / "_study/Break even – cards.tsv").read_text(encoding="utf-8"),
                          "Break-even output?\t\\(Q = \\frac{FC}{c}\\)\nHow many loaves?\t2000\n")
         self.assertNotIn("777", self.prompts[0])                                 # marks are not the note
-        self.assertEqual(self.note.read_text(), NOTE)
+        self.assertEqual(self.note.read_text(encoding="utf-8"), NOTE)
 
     def test_practice_has_hints_his_gaps_and_no_answers(self):
         chat = self.chat({"level": "hard", "q": "Rent 9000, contribution 3?", "hint": "divide", "from": "fixed costs divided by contribution"},
                          {"level": "easy", "q": "What is contribution?", "hint": "price", "from": "divided by contribution"})
         o.make("practice", "Break even", chat, pdf=False)
-        md = (self.note.parent / "_study/Break even – practice.md").read_text()
+        md = (self.note.parent / "_study/Break even – practice.md").read_text(encoding="utf-8")
         self.assertLess(md.index("What is contribution?"), md.index("Rent 9000"))
         self.assertIn("- [ ] Why does the cost line not start at zero?", md)
 
@@ -75,7 +75,7 @@ class OutputTests(unittest.TestCase):
         o.make("summary", "Break even", chat, pdf=False)
         o.make("summary", "Break even", chat, pdf=False)
         self.assertEqual(len(list((self.note.parent / "_study").glob("*summary*"))), 2)
-        (self.note.parent / "Break even 2.md").write_text("x")
+        (self.note.parent / "Break even 2.md").write_text("x", encoding="utf-8")
         o.find("Break even")                                                     # the exact name wins
         for bad in ("break", "nothing"):
             with self.assertRaises(cc.Refused):

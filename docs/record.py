@@ -181,7 +181,7 @@ def dashboard_of(kind):
                 "async def go():\n    app = tui.AglowApp()\n    async with app.run_test(size=(134, 36)) as pilot:\n        await pilot.pause(1.5)\n"
                 f"        Path({tmp!r}, 'x.svg').write_text(app.export_screenshot(title={('aglow · ' + kind)!r}))\nasyncio.run(go())")
         subprocess.run([sys.executable, "-c", code], check=True, timeout=60, capture_output=True)
-        return (Path(tmp) / "x.svg").read_text()
+        return (Path(tmp) / "x.svg").read_text(encoding="utf-8")
 
 
 def types():
@@ -211,7 +211,7 @@ def main():
                 todo.append((svg, seen[key], caption, 1200, 1))
             listing.append((seen[key], seconds))
         list(pool.map(lambda x: picture(*x), todo))
-        (Path(tmp) / "list.txt").write_text("".join(f"file '{p}'\nduration {s}\n" for p, s in listing) + f"file '{listing[-1][0]}'\n")
+        (Path(tmp) / "list.txt").write_text("".join(f"file '{p}'\nduration {s}\n" for p, s in listing) + f"file '{listing[-1][0]}'\n", encoding="utf-8")
         read = ["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", f"{tmp}/list.txt"]
         gif = "fps=8,scale=1000:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=24:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
         subprocess.run([*read, "-vf", gif, str(MEDIA / "tour.gif")], check=True)

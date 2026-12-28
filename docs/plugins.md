@@ -153,6 +153,7 @@ A mistake in a plugin does not stop Aglow. A panel shows its error in its own pl
 
 ```toml
 [needs]
+systems = ["linux"]                      # leave it out if it works everywhere: linux, windows, mac
 programs = ["pandoc", "tesseract"]
 packages = ["sympy"]
 install = "uv sync --extra convert"      # how to get the packages

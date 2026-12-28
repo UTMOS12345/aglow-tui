@@ -295,7 +295,7 @@ def ocr_books(folder=None, log=print, jobs=OCR_JOBS):
     """Read the scanned books with tesseract; pages already read are skipped. Returns pages read now."""
     BOOKS.mkdir(parents=True, exist_ok=True)
     total = 0
-    with open(BOOKS / "ocr.lock", "w") as lock:
+    with open(BOOKS / "ocr.lock", "w", encoding="utf-8") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -1520,7 +1520,7 @@ def warm_cache():
     with tempfile.TemporaryDirectory(prefix="aglow-maths-") as work:
         (Path(work) / "runner.py").write_text("from sympy import *\nimport json, random, fractions, statistics\n"
                                               "x = symbols('x')\ndsolve(Function('f')(x).diff(x) - 1)\n"
-                                              "latex(integrate(sin(x)*x, x)); limit(sin(x)/x, x, 0)\n")
+                                              "latex(integrate(sin(x)*x, x)); limit(sin(x)/x, x, 0)\n", encoding="utf-8")
         if subprocess.run(sandbox_cmd(work, cache_writable=True), capture_output=True, timeout=180).returncode == 0:
             (PYCACHE / "ready").touch()
 

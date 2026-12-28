@@ -22,6 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aglow    # noqa: E402
 import place    # noqa: E402
+import machine  # noqa: E402
 import plugins  # noqa: E402
 import profiles  # noqa: E402
 
@@ -296,6 +297,8 @@ def make_plan(a, today=None):
     for n in new:
         if n not in reg.installed:
             raise Stop(reg.problems.get(n) or f"there is no plugin called {n}: aglow plugin list")
+        if why := reg.installed[n].elsewhere():
+            raise Stop(f"{reg.installed[n].title} {why}")
         by_hand += [f"{reg.installed[n].title} wants {x}" for x in reg.installed[n].missing()]
     if a.notes:
         folder, private = existing_notes(a.notes, a.private, data)
@@ -416,15 +419,15 @@ def interview(a, given):
     if "plugins" not in given:
         reg, there = plugins.current(), profiles.find(a.profile).plugins if a.profile else []
         for n, p in reg.installed.items():
-            if n not in [*reg.on, *there] and place.CODE in p.folder.parents and yes(f"Switch on {p.title}? {p.about}", False):
+            if n not in [*reg.on, *there] and place.CODE in p.folder.parents and not p.elsewhere() and yes(f"Switch on {p.title}? {p.about}", False):
                 a.plugins.append(n)
     return a
 
 
 def start_command():
-    mine = place.CODE / "bin/aglow"
+    mine = place.CODE / ("bin/aglow.cmd" if machine.WINDOWS else "bin/aglow")
     found = shutil.which("aglow")
-    return "aglow" if found and Path(found).resolve() == mine.resolve() else nice(mine)
+    return "aglow" if found and Path(found).resolve() == mine.resolve() else str(mine.with_suffix("")) if machine.WINDOWS else nice(mine)
 
 
 def main(argv=None, opens=False):
@@ -468,7 +471,7 @@ def main(argv=None, opens=False):
             print("\nFor you to do:\n" + "\n".join(f"  - {x}" for x in by_hand))
         if not o.show:
             print(("" if opens else f"\nStart Aglow:  {start_command()}\n")
-                  + "The local AI and other extras are optional. This shows what is there: " + start_command() + " doctor")
+                  + "The local AI is optional. What it needs: " + start_command() + " ai\nWhat works and what is missing: " + start_command() + " doctor")
             if opens:
                 input("\nEnter opens Aglow. ")
     except Stop as e:

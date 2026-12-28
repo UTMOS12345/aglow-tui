@@ -139,16 +139,16 @@ class TestIndex(TempTree):
 
     def test_snippet_picks_line_with_most_terms(self):
         self.write("note.md", "alpha only\nalpha beta gamma\ngamma only")
-        snip = search.snippet((self.vault / "note.md").read_text(), ["alpha", "beta"])
+        snip = search.snippet((self.vault / "note.md").read_text(encoding="utf-8"), ["alpha", "beta"])
         self.assertEqual(snip, "alpha beta gamma")
 
     def test_snippet_empty_when_no_match(self):
         self.write("note.md", "alpha beta")
-        self.assertEqual(search.snippet((self.vault / "note.md").read_text(), ["zzz"]), "")
+        self.assertEqual(search.snippet((self.vault / "note.md").read_text(encoding="utf-8"), ["zzz"]), "")
 
     def test_snippet_cut_to_160_with_ellipsis(self):
         self.write("note.md", "flipflop " + "x" * 300)
-        snip = search.snippet((self.vault / "note.md").read_text(), ["flipflop"])
+        snip = search.snippet((self.vault / "note.md").read_text(encoding="utf-8"), ["flipflop"])
         self.assertEqual(len(snip), 160)
         self.assertTrue(snip.endswith("…"))
 

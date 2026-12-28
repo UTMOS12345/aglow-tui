@@ -153,7 +153,7 @@ class CrashedServerTest(unittest.TestCase):
                 return self.started[-1]
         (state / "model.gguf").touch()
         for target, name, new in ((qwen, "MODEL", state / "model.gguf"), (qwen.shutil, "which", lambda x: f"/usr/bin/{x}"), (qwen, "STATE", state), (qwen, "LOG", state / "log"), (qwen, "PIDFILE", state / "pid"),
-                                  (qwen, "LAST_USED", state / "used"), (qwen.subprocess, "Popen", start_process),
+                                  (qwen, "LAST_USED", state / "used"), (qwen.machine.subprocess, "Popen", start_process),
                                   (qwen.time, "sleep", lambda s: sleep(0.01))):
             p = mock.patch.object(target, name, new)
             p.start()
@@ -167,7 +167,7 @@ class CrashedServerTest(unittest.TestCase):
         """A server that has ended, but that nobody has looked at yet (a zombie), as after an out-of-memory kill."""
         p = subprocess.Popen([sys.executable, "-c", "pass", "llama-server"])
         os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT)
-        qwen.PIDFILE.write_text(str(p.pid))
+        qwen.PIDFILE.write_text(str(p.pid), encoding="utf-8")
         return p.pid
 
     def test_a_crashed_server_is_not_running(self):
@@ -186,7 +186,7 @@ class CrashedServerTest(unittest.TestCase):
 
     def test_no_model_and_no_program_are_said_clearly(self):
         with mock.patch.object(qwen, "healthy", return_value=False):
-            with mock.patch.object(qwen, "MODEL", Path("/nowhere/x.gguf")), self.assertRaisesRegex(RuntimeError, r"/nowhere/x.gguf is not there.*\[qwen\]"):
+            with mock.patch.object(qwen, "MODEL", Path("/nowhere/x.gguf")), self.assertRaisesRegex(RuntimeError, r"/nowhere/x.gguf is not there.*aglow ai"):
                 qwen.start()
             with mock.patch.object(qwen.shutil, "which", return_value=None), self.assertRaisesRegex(RuntimeError, "llama.cpp"):
                 qwen.start()
@@ -202,7 +202,7 @@ class CrashedServerTest(unittest.TestCase):
     def test_the_number_of_another_program_is_not_our_server(self):
         """After a reboot the old number can belong to anything: stop() must never end that program."""
         other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-        qwen.PIDFILE.write_text(str(other.pid))
+        qwen.PIDFILE.write_text(str(other.pid), encoding="utf-8")
         self.assertIsNone(qwen.server_pid())
         self.assertEqual(qwen.stop(), "not running")
         self.assertIsNone(other.poll())

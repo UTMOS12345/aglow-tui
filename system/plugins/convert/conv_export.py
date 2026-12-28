@@ -830,7 +830,7 @@ def font(family):
     """(file, characters) of an installed system font, or None."""
     try:
         r = subprocess.run(["fc-match", "-f", "%{family}|%{file}|%{charset}", f"{family}:style=Regular"],
-                           capture_output=True, text=True, timeout=20)
+                           capture_output=True, text=True, timeout=20, encoding="utf-8")
         names, file, chars = r.stdout.split("|", 2)
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
@@ -851,7 +851,7 @@ def any_font(ch):
     """Some other installed one-colour font that has the character."""
     try:
         r = subprocess.run(["fc-list", f":charset={ord(ch):x}:color=false", "family", "file"],
-                           capture_output=True, text=True, timeout=20)
+                           capture_output=True, text=True, timeout=20, encoding="utf-8")
     except (OSError, subprocess.TimeoutExpired):
         return None
     fams = sorted({ln.split(": ", 1)[1].split(",")[0].strip() for ln in r.stdout.splitlines()

@@ -37,11 +37,11 @@ class World:
         self.hub.mkdir()
         deadline = TODAY + timedelta(days=2)
         (self.hub / "Timeline.md").write_text(
-            f"# Plan\n\n## 1. Master Deadline List\n| Date | Days | Milestone | Tier |\n|---|---|---|---|\n| {deadline:%b} {deadline.day}, {deadline.year} | 2 | Send the space camp form | A |\n")
+            f"# Plan\n\n## 1. Master Deadline List\n| Date | Days | Milestone | Tier |\n|---|---|---|---|\n| {deadline:%b} {deadline.day}, {deadline.year} | 2 | Send the space camp form | A |\n", encoding="utf-8")
         self.conf, self.state = self.root / "tui.json", self.root / "state.json"      # state: only the dashboard has one
         self.conf.write_text(json.dumps({"schedule": [{"start": "08:00", "end": "11:00", "label": "Main", "source": "main"}, {"start": "13:00", "end": "14:00", "label": "Lunch", "source": ""},
                                                       {"start": "22:00", "end": "06:00", "label": "Sleep", "source": ""}],
-                                         "shortcuts": [{"key": "n", "label": "Nandgame", "cmd": "xdg-open x"}]}))
+                                         "shortcuts": [{"key": "n", "label": "Nandgame", "cmd": "xdg-open x"}]}), encoding="utf-8")
         self.cfg = {"paths": {k: self.root / k for k in ("holiday_roadmap", "maker_dashboard", "main_plan", "physics_plan")},
                     "home": {"countdown_items": 10, "brief_horizon_days": 14}}
         self.cfg["paths"].update(vault=self.vault, timeline=self.hub / "Timeline.md")

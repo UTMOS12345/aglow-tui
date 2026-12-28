@@ -319,10 +319,10 @@ class Files(unittest.TestCase):
         ce.save(work, self.out, "n", "n_files", "two", None, warnings)
         self.assertEqual(warnings, [])
         tex = self.out / "n.tex"
-        tex.write_text(tex.read_text().replace("two", "mine"))
+        tex.write_text(tex.read_text(encoding="utf-8").replace("two", "mine"), encoding="utf-8")
         ce.save(work, self.out, "n", "n_files", "three", None, warnings)
-        self.assertIn("mine", (self.out / "n (edited).tex").read_text())
-        self.assertIn("three", tex.read_text())
+        self.assertIn("mine", (self.out / "n (edited).tex").read_text(encoding="utf-8"))
+        self.assertIn("three", tex.read_text(encoding="utf-8"))
         self.assertEqual(len(warnings), 1)
 
 
@@ -402,7 +402,7 @@ class ToPdf(Files):
     def pdf(self, text, **kw):
         r = ce.export(self.note(text), self.out, **kw)
         self.assertTrue(r["ok"], r["warnings"])
-        out = subprocess.run(["pdftotext", "-layout", r["pdf"], "-"], capture_output=True, text=True).stdout
+        out = subprocess.run(["pdftotext", "-layout", r["pdf"], "-"], capture_output=True, text=True, encoding="utf-8").stdout
         return r, out
 
     def test_everything_at_once(self):
@@ -430,14 +430,14 @@ class ToPdf(Files):
 
     def test_wide_formula_fits(self):
         r, _ = self.pdf("$$\n" + ",\\qquad ".join(f"F_{i}=\\frac{{q_1q_2}}{{4\\pi\\varepsilon_0r^2}}" for i in range(9)) + "\n$$")
-        self.assertIn("gathered", Path(r["tex"]).read_text())
+        self.assertIn("gathered", Path(r["tex"]).read_text(encoding="utf-8"))
 
     def test_formula_taller_than_a_page(self):
         rows = "\\\\\n".join(f"> a_{{{i}}} &= b" for i in range(60))
         r, text = self.pdf("> [!note] Box\n> $$\n> \\begin{aligned}\n" + rows + "\n> \\end{aligned}\n> $$\n\nthe end")
         self.assertIn("the end", text)
         self.assertEqual(len([w for w in r["warnings"] if "taller than a page" in w]), 1, r["warnings"])
-        self.assertIn(r"\begin{callout}", Path(r["tex"]).read_text(), "boxes stay when leaving them out does not help")
+        self.assertIn(r"\begin{callout}", Path(r["tex"]).read_text(encoding="utf-8"), "boxes stay when leaving them out does not help")
 
     def test_long_callout_in_a_callout(self):
         r, text = self.pdf("> [!note] Outer\n" + "".join(f"> > [!tip] Inner {k}\n" + "".join(
@@ -445,7 +445,7 @@ class ToPdf(Files):
         for want in ("line 0-2.", "line 1-0.", "line 1-69.", "end"):
             self.assertIn(want, text)
         self.assertEqual(r["warnings"], [])
-        tex = Path(r["tex"]).read_text()
+        tex = Path(r["tex"]).read_text(encoding="utf-8")
         self.assertEqual((tex.count(r"\begin{callout}"), tex.count(r"\begin{opencallout}")), (2, 1))
 
     def test_failed_build_keeps_the_tex(self):

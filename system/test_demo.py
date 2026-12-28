@@ -32,7 +32,7 @@ class DemoTest(unittest.TestCase):
             home, model = Path(tmp).resolve() / "home", Path(tmp).resolve() / "model.gguf"
             home.mkdir()
             model.touch()
-            r = subprocess.run([sys.executable, "-c", LOOK, str(ROOT), str(home), str(model)], capture_output=True, text=True, timeout=60)
+            r = subprocess.run([sys.executable, "-c", LOOK, str(ROOT), str(home), str(model)], capture_output=True, text=True, timeout=60, encoding="utf-8")
             self.assertEqual(r.returncode, 0, r.stderr[-1500:])
             x = json.loads(r.stdout.splitlines()[-1])
             self.assertEqual((x["home"], x["problems"], x["on"]), (str(home / "aglow-notes"), {}, ["convert", "ib", "telescope"]))

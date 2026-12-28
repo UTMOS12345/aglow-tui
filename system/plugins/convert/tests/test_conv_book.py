@@ -47,8 +47,8 @@ class Real(unittest.TestCase):
                 subprocess.run(["magick", "-size", size, "xc:gray80", str(tmp / "files" / name)], check=True)
             r = conv_book.make("My book", [("Laws", LAWS), ("PR 1 – Rod", ROD)], tmp / "out", (tmp / "files",), INDEX, "3 facts checked")
             self.assertEqual((r["ok"], r["warnings"]), (True, []))
-            text = subprocess.run(["pdftotext", "-layout", r["pdf"], "-"], capture_output=True, text=True, check=True).stdout
-            tex = Path(r["tex"]).read_text()
+            text = subprocess.run(["pdftotext", "-layout", r["pdf"], "-"], capture_output=True, text=True, check=True, encoding="utf-8").stdout
+            tex = Path(r["tex"]).read_text(encoding="utf-8")
         for words in ("My book", "3 facts checked", "Contents", "Ideas, facts and methods", "Sources of the checks", "Morin, p. 71", "Photo 1: Laws, PR 1"):
             self.assertIn(words, text)
         self.assertNotIn("Step check", text)                               # only a tick

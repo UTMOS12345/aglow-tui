@@ -25,6 +25,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import machine  # noqa: E402
 import place  # noqa: E402
 import plugins  # noqa: E402
 
@@ -64,13 +65,13 @@ def write_safe(path, text):
         raise PermissionError(f"{path} is read-only")
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
     try:
-        with open(tmp, "x", encoding="utf-8") as f:
+        with open(tmp, "x", encoding="utf-8", newline="\n") as f:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())                   # on the disk before it takes the old file's place
         if mode is not None:
             tmp.chmod(mode)
-        tmp.replace(path)
+        machine.replace(tmp, path)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
@@ -81,7 +82,10 @@ def three_way(mine, base, theirs):
     with tempfile.TemporaryDirectory(prefix="aglow-merge-") as tmp:
         for name, b in (("mine", mine), ("base", base), ("theirs", theirs)):
             (Path(tmp) / name).write_bytes(b)
-        r = subprocess.run(["git", "merge-file", "-p", "-q", "mine", "base", "theirs"], cwd=tmp, capture_output=True, timeout=30)
+        try:
+            r = subprocess.run(["git", "merge-file", "-p", "-q", "mine", "base", "theirs"], cwd=tmp, capture_output=True, timeout=30)
+        except OSError:                            # git is not installed: like a clash, nothing is changed
+            return None
     return r.stdout if r.returncode == 0 else None
 
 

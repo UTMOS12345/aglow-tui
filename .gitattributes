@@ -1,0 +1,8 @@
+# the same line ends on every system; cmd.exe needs its own
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.png binary
+*.gif binary
+*.mp4 binary
+*.pdf binary
+*.jpg binary

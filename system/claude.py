@@ -13,12 +13,14 @@ Every call counts toward his Claude usage limits, so the chat only calls this wh
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import machine  # noqa: E402
 import qwen  # noqa: E402
 
 HOME = Path.home()
@@ -37,18 +39,26 @@ MODE_RULE = {"ask": "You are read-only: do not try to edit files or run commands
 
 
 def available():
-    return shutil.which("claude") is not None
+    """On Windows only the real program: an old npm installation is a .cmd file, and cmd.exe would read signs like & and % in a prompt as commands."""
+    found = shutil.which("claude")
+    return found is not None and not (machine.WINDOWS and found.lower().endswith((".cmd", ".bat", ".ps1")))
 
 
 def private_rules():
     """Deny rules for the private folders (// = absolute path), so it is not only a request in the prompt."""
-    return [f"{tool}(/{folder}/**)" for folder in qwen.PRIVATE for tool in ("Read", "Edit")]
+    return [f"{tool}(/{posix(folder)}/**)" for folder in qwen.PRIVATE for tool in ("Read", "Edit")]
+
+
+def posix(folder):
+    """A folder as Claude Code writes it in its rules: C:\\Users\\me is /c/Users/me there."""
+    text = str(folder).replace("\\", "/")
+    return f"/{text[0].lower()}{text[2:]}" if re.match(r"[A-Za-z]:/", text) else text
 
 
 def command(prompt, cwd, mode="ask", session=None, model=None, mcp=None, extra=""):
     """mcp: the config text of bridge.Bridge (then no other MCP server is loaded) · extra: more rules for the system prompt"""
     tools = (EDIT_TOOLS if mode == "edit" else READ_TOOLS) + (["mcp__aglow"] if mcp else [])
-    cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+    cmd = ["claude", "-p", *([] if machine.WINDOWS else [prompt]), "--output-format", "stream-json", "--verbose", "--include-partial-messages",
            "--permission-mode", "acceptEdits" if mode == "edit" else "default",
            "--allowedTools", *tools, "--disallowedTools", "Bash(rm:*)", "WebFetch", *private_rules(),
            "--append-system-prompt", APPEND.format(mode=mode, mode_rule=MODE_RULE[mode], extra="\n\n" + extra if extra else "")]
@@ -90,11 +100,14 @@ def run(prompt, cwd, mode="ask", session=None, model=None, emit=None, cancelled=
     """Run Claude Code and stream events to emit. Returns the result dict
     {text, session, cost, turns, error, ms}; text holds the error message when it fails."""
     if not available():
-        return {"text": "Claude Code (`claude`) is not installed.", "error": True, "session": session,
+        return {"text": f"Claude Code (`claude`) is not installed{machine.how_to_get('claude')}.", "error": True, "session": session,
                 "cost": 0.0, "turns": 0, "ms": 0}
     env = {**os.environ, "MCP_TOOL_TIMEOUT": str(timeout * 1000)}      # a tool may wait for his y/n
     proc = subprocess.Popen(command(prompt, cwd, mode, session, model, mcp, extra), cwd=str(cwd), stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, env=env)
+                            stderr=subprocess.PIPE, stdin=subprocess.PIPE if machine.WINDOWS else subprocess.DEVNULL, text=True, env=env, encoding="utf-8")
+    if machine.WINDOWS:                          # a command line there has at most 32,000 characters
+        proc.stdin.write(prompt)
+        proc.stdin.close()
     result, streamed = None, []
     try:
         for line in proc.stdout:

@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
 """The same controls for Claude Code: `claude -p` gets Aglow's tools over MCP.
 
-    dashboard (Assistant)  <-- unix socket, only this user -->  bridge.py relay  <-- MCP over stdio -->  claude -p
+    dashboard (Assistant)  <-- socket, only this user -->  bridge.py relay  <-- MCP over stdio -->  claude -p
 
 The relay can do nothing by itself. Every call goes back into the chat, where the same rules, y/n questions and undo
 journal apply as for Qwen. The socket lives only as long as one Claude turn.
 """
 
+import hmac
 import json
 import os
+import secrets
 import socket
 import sys
 import tempfile
 import threading
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import machine  # noqa: E402
+
+UNIX = hasattr(socket, "AF_UNIX")    # Windows: a port on this computer and a key
 NAME = "aglow"                    # Claude sees the tools as mcp__aglow__recall, …
 
 
@@ -26,10 +32,14 @@ class Bridge:
     def __init__(self, tools, call):
         self.tools, self.call = tools, call
         self.dir = tempfile.mkdtemp(prefix="aglow-bridge-")       # mode 700
-        self.path = str(Path(self.dir) / "socket")
-        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.server.bind(self.path)
-        os.chmod(self.path, 0o600)
+        self.path, self.key = str(Path(self.dir) / "socket"), ""
+        if UNIX:
+            self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.server.bind(self.path)
+            os.chmod(self.path, 0o600)
+        else:                                    # a port is open to every program here: it must know the key, and the file is in his own folder
+            self.server, self.key = socket.create_server(("127.0.0.1", 0)), secrets.token_hex(32)
+            Path(self.path).write_text(f"{self.server.getsockname()[1]} {self.key}", encoding="utf-8")
         self.server.listen(4)
         self.open = True
 
@@ -44,7 +54,7 @@ class Bridge:
         os.rmdir(self.dir)
 
     def config(self):
-        return json.dumps({"mcpServers": {NAME: {"command": sys.executable, "args": ["-I", str(Path(__file__).resolve()), "relay", self.path]}}})
+        return json.dumps({"mcpServers": {NAME: {"command": sys.executable, "args": [*machine.python(Path(__file__).resolve(), "relay", self.path)[1:]]}}})
 
     def _accept(self):
         while self.open:
@@ -55,7 +65,9 @@ class Bridge:
             threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
 
     def _serve(self, conn):
-        with conn, conn.makefile("rw", encoding="utf-8") as f:
+        with conn, conn.makefile("rw", encoding="utf-8", newline="\n") as f:
+            if self.key and not hmac.compare_digest(f.readline(200).strip().encode(), self.key.encode()):
+                return
             for line in f:
                 try:
                     req = json.loads(line)
@@ -76,9 +88,15 @@ class Bridge:
 
 def relay(path, lines=sys.stdin, out=sys.stdout):
     """MCP (JSON-RPC over stdio) on one side, the socket on the other."""
-    conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    conn.connect(path)
-    f = conn.makefile("rw", encoding="utf-8")
+    if not Path(path).is_file():                 # a real socket is no normal file
+        conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        conn.connect(path)
+        f = conn.makefile("rw", encoding="utf-8", newline="\n")
+    else:
+        port, key = Path(path).read_text(encoding="utf-8").split()
+        conn = socket.create_connection(("127.0.0.1", int(port)))
+        f = conn.makefile("rw", encoding="utf-8", newline="\n")
+        f.write(key + "\n")
 
     def ask(req):
         f.write(json.dumps(req) + "\n")

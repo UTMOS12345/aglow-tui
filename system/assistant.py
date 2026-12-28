@@ -29,6 +29,7 @@ import aglow     # noqa: E402
 import bridge    # noqa: E402
 import claude    # noqa: E402
 import control   # noqa: E402
+import machine   # noqa: E402
 import plugins   # noqa: E402
 import qwen      # noqa: E402
 import recall    # noqa: E402
@@ -390,7 +391,7 @@ class Assistant:
     def git(self, *args, env=None, check=True):
         import os
         r = subprocess.run(["git", "-C", str(self.workdir), *args], capture_output=True, text=True,
-                           env={**os.environ, **(env or {})}, timeout=60)
+                           env={**os.environ, **(env or {})}, timeout=60, encoding="utf-8")
         if check and r.returncode != 0:
             raise Refused(f"git {args[0]}: {r.stderr.strip()[:200]}")
         return r.stdout.rstrip()                  # not strip(): the first line of `status --porcelain` starts with a space
@@ -817,7 +818,7 @@ class Assistant:
             p.unlink(missing_ok=True)
             note = f"removed new file {short(p)}"
         else:
-            p.write_text(old, encoding="utf-8")
+            machine.write_like(p, old)
             note = f"restored {short(p)}"
         self.note(f"I undid your last change: {note}")
         return note
@@ -851,6 +852,8 @@ class Assistant:
         if name == "run_command":
             if not self.workdir:
                 return "no work folder; ask him to set one with /cd <folder>"
+            if why := machine.no_sandbox():
+                return why
             return None if (a.get("command") or "").strip() else "empty command"
         if name == "ask_claude":
             return None if (a.get("task") or "").strip() else "empty task"
@@ -920,7 +923,7 @@ class Assistant:
             self.undo.append((p, old))
             self.last_diff = diff(old or "", a["content"], short(p, self.workdir), limit=40)
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(a["content"], encoding="utf-8")
+            machine.write_like(p, a["content"])
             self._changed(p)
             return f"wrote {short(p, self.workdir)} ({len(a['content'].splitlines())} lines)"
         if name == "edit_file":
@@ -930,7 +933,7 @@ class Assistant:
                 raise Refused(f"'old' text found {text.count(a['old'])} times; it must match exactly once")
             self.undo.append((p, text))
             self.last_diff = diff(text, text.replace(a["old"], a["new"], 1), short(p, self.workdir), limit=40)
-            p.write_text(text.replace(a["old"], a["new"], 1), encoding="utf-8")
+            machine.write_like(p, text.replace(a["old"], a["new"], 1))
             self._changed(p)
             return f"edited {short(p, self.workdir)}"
         if name == "run_command":
@@ -939,7 +942,7 @@ class Assistant:
             job = {"workdir": str(self.workdir), "read_dirs": []}
             try:
                 r = subprocess.run(worker.sandbox_cmd(a["command"], job), capture_output=True, text=True,
-                                   timeout=RUN_TIMEOUT)
+                                   timeout=RUN_TIMEOUT, encoding="utf-8")
             except subprocess.TimeoutExpired:
                 return f"timed out after {RUN_TIMEOUT}s"
             out = (r.stdout + r.stderr).strip()

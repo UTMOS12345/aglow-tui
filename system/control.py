@@ -17,9 +17,9 @@ Rules that code keeps, whatever a model says:
 """
 
 import json
+import os
 import re
 import secrets
-import shlex
 import shutil
 import subprocess
 import sys
@@ -33,6 +33,7 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aglow   # noqa: E402
+import machine # noqa: E402
 import memory  # noqa: E402
 import night   # noqa: E402
 import plugins # noqa: E402
@@ -131,7 +132,7 @@ TOOLS = [
      "parameters": _obj("question", question=_s(), kind=_s("", *memory.SECONDS), topic=_s("his subject, for example Physics or History"), source=_s("Note name#Heading"), answer=_s("only his own words"))},
     {"name": "remember", "description": "Keep a lasting fact about him, his tools or his projects in your memory.", "parameters": _obj("fact", fact=_s())},
     {"name": "forget", "description": "Remove memory lines that contain this text.", "parameters": _obj("text", text=_s())},
-    {"name": "shortcut", "description": "The shortcut menu (space + key): run one, add one (key = 1 free character, cmd from search_apps, websites: xdg-open https://…), remove one.",
+    {"name": "shortcut", "description": "The shortcut menu (space + key): run one, add one (key = 1 free character, cmd from search_apps, websites and files: open https://…), remove one.",
      "parameters": _obj("action", action=_s("", "run", "add", "remove"), key=_s("one character"), label=_s(), cmd=_s("shell command"))},
     {"name": "open", "description": (
         "Show him something: a view of Aglow (dash, schedule, countdown, maker, agents, inbox, shortcuts, calendar, memory), 'review' = start today's cards, "
@@ -318,9 +319,14 @@ def pick(name, options, what):
 
 def search_apps(query, dirs=None):
     q = query.lower()
+    if machine.WINDOWS and dirs is None:
+        dirs = [Path(os.environ[v]) / "Microsoft/Windows/Start Menu/Programs" for v in ("APPDATA", "PROGRAMDATA") if os.environ.get(v)]
+        hits = [f"{f.stem} → open {machine.quoted(f)}" for d in dirs for f in d.rglob("*.lnk") if q in f.stem.lower()]
+        dirs = []
+    else:
+        hits = []
     if dirs is None:
         dirs = [Path("/usr/share/applications"), HOME / ".local/share/applications", Path("/var/lib/flatpak/exports/share/applications")]
-    hits = []
     for d in dirs:
         for f in d.glob("*.desktop"):
             try:
@@ -342,17 +348,17 @@ def search_apps(query, dirs=None):
 def command_problem(cmd):
     """None if the command's program exists, else a short reason (checked before asking for approval)."""
     try:
-        words = shlex.split(cmd)
+        words = machine.words(cmd)
     except ValueError:
         return "the command has unbalanced quotes"
     if not words:
         return "the command is empty"
     prog = words[0]
-    if prog in ("env", "sh", "bash"):
+    if prog in ("open", "env", "sh", "bash") or machine.WINDOWS and prog.lower() in ("start", "cmd", "xdg-open"):
         return None
     if not (shutil.which(prog) or Path(prog).expanduser().exists()):
         return (f"'{prog}' is not installed or not on PATH. Copy the exact command from search_apps "
-                f"(commands are case-sensitive), or use xdg-open for websites/files.")
+                f"(commands are case-sensitive), or use open for websites/files.")
     return None
 
 
@@ -907,7 +913,7 @@ class Control:
             cmd += ["-g", a["glob"]]
         for d in qwen.PRIVATE:
             cmd += ["-g", f"!{d}/**"]
-        r = subprocess.run([*cmd, "-e", a["pattern"], str(p)], capture_output=True, text=True, timeout=30)
+        r = subprocess.run([*cmd, "-e", a["pattern"], str(p)], capture_output=True, text=True, timeout=30, encoding="utf-8")
         lines = [l for l in r.stdout.splitlines() if not qwen.is_private(Path(l.split(":", 1)[0]))]
         return "\n".join(short(l) for l in lines[:80])[:5000] or "no matches"
 
@@ -1681,11 +1687,12 @@ def embed_free(text):
 
 
 def run_detached(cmd):
-    subprocess.Popen(cmd, shell=True, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    machine.shell(cmd)
 
 
 def open_outside(target):
-    subprocess.Popen(["xdg-open", target], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not machine.open_target(target):
+        raise Refused(f"this computer has no program to open {target}")
 
 
 class FileCtx:

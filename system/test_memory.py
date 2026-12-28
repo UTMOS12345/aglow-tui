@@ -120,7 +120,7 @@ class Files(Vault):
         self.add("Which loop is the faster one", "```\nfor x in y:")
         b = self.add("A second card in the file", "keep me")
         f = b.path
-        f.write_text(f.read_text().replace("for x in y:\n```", "for x in y:"))        # he deleted the end in Obsidian
+        f.write_text(f.read_text(encoding="utf-8").replace("for x in y:\n```", "for x in y:"), encoding="utf-8")        # he deleted the end in Obsidian
         self.assertEqual([c.body for c in memory.load(self.cfg)], ["```\nfor x in y:", "keep me"])
 
     def test_the_old_hashes_stay(self):
@@ -136,24 +136,24 @@ class Files(Vault):
     def test_cards_written_in_obsidian_get_an_id_once(self):
         f = memory.folder(self.cfg) / "Physics cards.md"
         f.parent.mkdir(parents=True)
-        f.write_text("# Physics cards\n\nmy notes stay\n\n### Why is the sky blue?\nRayleigh\n\n### And a second one here?\nkind:: hard\nyes\n")
+        f.write_text("# Physics cards\n\nmy notes stay\n\n### Why is the sky blue?\nRayleigh\n\n### And a second one here?\nkind:: hard\nyes\n", encoding="utf-8")
         self.old(f)
         ids = [c.id for c in memory.load(self.cfg)]
         self.assertEqual(len(set(ids)), 2)
         self.assertEqual([c.id for c in memory.load(self.cfg)], ids)
-        self.assertIn("my notes stay", f.read_text())
+        self.assertIn("my notes stay", f.read_text(encoding="utf-8"))
 
     def test_no_id_while_he_is_typing(self):
         f = memory.folder(self.cfg) / "Physics cards.md"
         f.parent.mkdir(parents=True)
-        f.write_text("### Why is the sky")
+        f.write_text("### Why is the sky", encoding="utf-8")
         self.assertEqual(memory.load(self.cfg), [])
-        self.assertEqual(f.read_text(), "### Why is the sky")
+        self.assertEqual(f.read_text(encoding="utf-8"), "### Why is the sky")
 
     def test_a_copied_card_gets_its_own_id_and_the_first_keeps_the_history(self):
         c = self.add("The original question is this")
         f = c.path
-        f.write_text(f.read_text() + f"\n### The copy with other words\nkind:: fact\n\nother\n^{c.id}\n")
+        f.write_text(f.read_text(encoding="utf-8") + f"\n### The copy with other words\nkind:: fact\n\nother\n^{c.id}\n", encoding="utf-8")
         self.old(f)
         got = memory.load(self.cfg)
         self.assertEqual(got[0].id, c.id)
@@ -180,14 +180,14 @@ class Log(Vault):
     def test_a_torn_line_costs_only_that_line(self):
         c = self.add("Which question is this one")
         memory.grade(self.cfg, c, 3, 10, on(0))
-        with open(memory.log_path(self.cfg), "a") as f:
+        with open(memory.log_path(self.cfg), "a", encoding="utf-8") as f:
             f.write('{"n": "x", "day": "2026-12')                   # the laptop died here
         memory.grade(self.cfg, c, 3, 10, on(2))
         entries, bad = memory.read_log(self.cfg)
         self.assertEqual((len(entries), bad), (2, 1))
 
     def test_nonsense_lines_are_counted_not_used(self):
-        memory.log_path(self.cfg).write_text('{"day": "2026-12-28", "id": "m-1", "g": 9}\n[]\nhello\n{"id": 5}\n\n')
+        memory.log_path(self.cfg).write_text('{"day": "2026-12-28", "id": "m-1", "g": 9}\n[]\nhello\n{"id": 5}\n\n', encoding="utf-8")
         self.assertEqual(memory.read_log(self.cfg), ([], 4))
 
     def test_after_midnight_is_still_the_evening(self):
@@ -512,7 +512,7 @@ class Check(Vault):
         super().setUp()
         f = self.vault / "03_Knowledge" / "Kalda.md"
         f.parent.mkdir()
-        f.write_text(NOTE)
+        f.write_text(NOTE, encoding="utf-8")
 
     def look(self, q="Why does the frame help here", **kw):
         c = self.add(q, **kw)
@@ -536,7 +536,7 @@ class Check(Vault):
         hub = Path(self._tmp.name) / "my hub"
         hub.mkdir()
         f = hub / "phase 0.md"
-        f.write_text("## 7. Latches\nold\n## 8. Clock and flip-flop\nIt copies D.\n## 9. Next\n")
+        f.write_text("## 7. Latches\nold\n## 8. Clock and flip-flop\nIt copies D.\n## 9. Next\n", encoding="utf-8")
         link = f"[handbook]({f.as_uri()}#8.%20Clock%20and%20flip-flop)"
         c = self.add("What does a flip-flop do that a latch does not", source=link)
         self.assertEqual(memory.passage(self.cfg, c), "## 8. Clock and flip-flop\nIt copies D.")
@@ -544,7 +544,7 @@ class Check(Vault):
         self.assertEqual(memory.look(self.cfg, c), [])
         with mock.patch.object(memory.qwen, "PRIVATE", [hub]):
             self.assertIsNone(memory.passage(self.cfg, c))
-        (hub / "Notes.pdf.txt").write_text("page 1\nWhat is a limit?\nIt is\nclose")
+        (hub / "Notes.pdf.txt").write_text("page 1\nWhat is a limit?\nIt is\nclose", encoding="utf-8")
         c.source = memory.link(f"{hub}/Notes.pdf.txt#What is a limit?")
         self.assertEqual(memory.passage(self.cfg, c), "What is a limit?\nIt is\nclose")
         c.source = memory.link(f"{hub}/Notes.pdf.txt#Nowhere")
@@ -557,7 +557,7 @@ class Check(Vault):
 
     def test_a_problem_is_shown_without_its_solution(self):
         (self.vault / "03_Knowledge" / "Two.md").write_text(
-            "# PR 1 – Rod\n\n**Problem.** Find the angle.\n\n![[fig-1.png]]\n*A rod*\n\n**What is it?**\n\n> [!tip] Idea 1\n> secret\n\n**Solution.**\nsecret\n")
+            "# PR 1 – Rod\n\n**Problem.** Find the angle.\n\n![[fig-1.png]]\n*A rod*\n\n**What is it?**\n\n> [!tip] Idea 1\n> secret\n\n**Solution.**\nsecret\n", encoding="utf-8")
         pic = self.vault / "99_System" / "Attachments" / "x" / "fig-1.png"
         pic.parent.mkdir(parents=True)
         pic.write_bytes(b"")
@@ -569,7 +569,7 @@ class Check(Vault):
     def test_private_notes_are_never_read(self):
         f = self.vault / "06_Private" / "Diary.md"
         f.parent.mkdir()
-        f.write_text("secret")
+        f.write_text("secret", encoding="utf-8")
         c = self.add("What did I write there today", source="[[Diary]]")
         self.assertIsNone(memory.passage(self.cfg, c))
         with mock.patch.object(memory.qwen, "PRIVATE", [f.parent]):
@@ -630,11 +630,15 @@ class Reminder(Vault):
             memory.remind(self.cfg, self.EVENING, mock.Mock(side_effect=OSError))
         self.assertEqual(memory.remind(self.cfg, self.EVENING, lambda *a: None), "reminded: 1 card")
 
+        self.assertEqual(memory.remind(self.cfg, datetime(2026, 12, 29, 20, 30), lambda *a: False), "the notification did not work")
+        self.assertEqual(memory.remind(self.cfg, datetime(2026, 12, 29, 20, 30), lambda *a: True), "reminded: 1 card")
+
+    @unittest.skipIf(memory.machine.WINDOWS, "systemd")
     def test_timer_files(self):
         calls = []
         with mock.patch.object(memory, "UNITS", Path(self._tmp.name) / "units"):
             memory.timer(self.cfg, True, lambda *a: calls.append(a))
-            self.assertIn("OnCalendar=*-*-* 20:30:00", (memory.UNITS / "aglow-tui-memory.timer").read_text())
+            self.assertIn("OnCalendar=*-*-* 20:30:00", (memory.UNITS / "aglow-tui-memory.timer").read_text(encoding="utf-8"))
             memory.timer(self.cfg, False, lambda *a: calls.append(a))
             self.assertEqual(list(memory.UNITS.iterdir()), [])
             with self.assertRaises(ValueError):
@@ -645,13 +649,13 @@ class Reminder(Vault):
         root, run = Path(self._tmp.name) / "system", lambda *a: None
         root.mkdir()
         conf = root / "config.toml"
-        conf.write_text('[memory]\nminutes = 10\nremind = "20:30"         # one notification\n')
+        conf.write_text('[memory]\nminutes = 10\nremind = "20:30"         # one notification\n', encoding="utf-8")
         with mock.patch.object(memory, "UNITS", Path(self._tmp.name) / "units"), mock.patch.object(memory.aglow.place, "CONFIG", root):
             self.assertIsNone(memory.reminder(self.cfg))
             memory.set_reminder(self.cfg, "7:05", run)
             self.assertEqual(memory.reminder(self.cfg), "07:05")
-            self.assertEqual(conf.read_text(), '[memory]\nminutes = 10\nremind = "07:05"         # one notification\n')
-            self.assertIn("07:05:00", (memory.UNITS / "aglow-tui-memory.timer").read_text())
+            self.assertEqual(conf.read_text(encoding="utf-8"), '[memory]\nminutes = 10\nremind = "07:05"         # one notification\n')
+            self.assertIn("07:05:00", memory.clock_file().read_text(encoding="utf-16" if memory.machine.WINDOWS else "utf-8"))
             for bad in ("25:00", "8", "in the evening"):
                 self.assertRaises(ValueError, memory.set_reminder, self.cfg, bad, run)
             self.assertEqual(memory.reminder(self.cfg), "07:05")

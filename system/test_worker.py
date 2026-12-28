@@ -75,7 +75,7 @@ class TestResolve(SandboxTestBase):
         inside = self.work / "private"
         inside.symlink_to(private)
         secret = private / "diary.md"
-        secret.write_text("secret")
+        secret.write_text("secret", encoding="utf-8")
         with mock.patch.object(worker.qwen, "PRIVATE", [str(private)]):
             with self.assertRaises(worker.Refused):
                 worker.resolve(str(inside / "diary.md"), self.job)
@@ -88,7 +88,7 @@ class TestToolCall(SandboxTestBase):
     def test_list_dir_hides_dot_git_and_marks_folders(self):
         (self.work / ".git").mkdir()
         (self.work / "sub").mkdir()
-        (self.work / "a.txt").write_text("hi")
+        (self.work / "a.txt").write_text("hi", encoding="utf-8")
         out = worker.tool_call("list_dir", {"path": "."}, self.job)
         self.assertNotIn(".git", out)
         self.assertIn("sub/", out)
@@ -98,7 +98,7 @@ class TestToolCall(SandboxTestBase):
 
     def test_read_file_numbers_lines_with_offset_and_limit(self):
         f = self.work / "ten.txt"
-        f.write_text("\n".join(f"line {i}" for i in range(1, 11)))
+        f.write_text("\n".join(f"line {i}" for i in range(1, 11)), encoding="utf-8")
         out = worker.tool_call("read_file", {"path": "ten.txt", "offset": 3, "limit": 2}, self.job)
         self.assertIn("    3 line 3", out)
         self.assertIn("    4 line 4", out)
@@ -108,28 +108,28 @@ class TestToolCall(SandboxTestBase):
     def test_write_file_creates_missing_parent_folders(self):
         out = worker.tool_call("write_file", {"path": "deep/a/b/c.txt", "content": "hello"}, self.job)
         self.assertIn("wrote", out)
-        self.assertEqual((self.work / "deep" / "a" / "b" / "c.txt").read_text(), "hello")
+        self.assertEqual((self.work / "deep" / "a" / "b" / "c.txt").read_text(encoding="utf-8"), "hello")
 
     def test_edit_file_refused_when_old_missing(self):
         f = self.work / "e.txt"
-        f.write_text("alpha beta")
+        f.write_text("alpha beta", encoding="utf-8")
         with self.assertRaises(worker.Refused):
             worker.tool_call("edit_file", {"path": "e.txt", "old": "gamma", "new": "x"}, self.job)
-        self.assertEqual(f.read_text(), "alpha beta")
+        self.assertEqual(f.read_text(encoding="utf-8"), "alpha beta")
 
     def test_edit_file_refused_when_old_ambiguous(self):
         f = self.work / "e.txt"
-        f.write_text("aa bb aa")
+        f.write_text("aa bb aa", encoding="utf-8")
         with self.assertRaises(worker.Refused):
             worker.tool_call("edit_file", {"path": "e.txt", "old": "aa", "new": "x"}, self.job)
-        self.assertEqual(f.read_text(), "aa bb aa")
+        self.assertEqual(f.read_text(encoding="utf-8"), "aa bb aa")
 
     def test_edit_file_works_when_old_unique(self):
         f = self.work / "e.txt"
-        f.write_text("aa bb aa")
+        f.write_text("aa bb aa", encoding="utf-8")
         out = worker.tool_call("edit_file", {"path": "e.txt", "old": "bb", "new": "cc"}, self.job)
         self.assertIn("edited", out)
-        self.assertEqual(f.read_text(), "aa cc aa")
+        self.assertEqual(f.read_text(encoding="utf-8"), "aa cc aa")
 
     def test_run_refused_when_allow_run_false(self):
         with self.assertRaises(worker.Refused):
@@ -142,7 +142,11 @@ class TestToolCall(SandboxTestBase):
 
 # ---------- sandbox_cmd() ----------
 
+@unittest.skipIf(worker.machine.WINDOWS, "Windows has no sandbox for it")
 class TestSandboxCmd(SandboxTestBase):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(worker.machine, "no_sandbox", lambda: ""))        # only the words are looked at
 
     def test_contains_unshare_net(self):
         args = worker.sandbox_cmd("echo hi", self.job)
@@ -161,6 +165,13 @@ class TestSandboxCmd(SandboxTestBase):
             if a == "--bind":
                 self.assertNotEqual(args[i + 1], home)
 
+
+    def test_without_a_sandbox_no_command_ever_runs(self):
+        with mock.patch.object(worker.machine, "no_sandbox", lambda: "no sandbox here"), mock.patch.object(worker.subprocess, "run", lambda *a, **k: self.fail("it ran")):
+            with self.assertRaisesRegex(worker.Refused, "no sandbox here"):
+                worker.tool_call("run", {"command": "echo hi"}, {**self.job, "allow_run": True})
+            with self.assertRaisesRegex(ValueError, "without running commands"):
+                worker.new_job("task", self.job["workdir"], allow_run=True)
 
     @unittest.skipIf(os.environ.get("AGLOW_SANDBOX") or not shutil.which("bwrap"), "needs its own sandbox")
     def test_a_failure_before_a_pipe_is_a_failure(self):
@@ -186,9 +197,10 @@ class TestVerifiedBeforeFinish(SandboxTestBase):
         def shell(cmd, **kw):       # the shell answers as with pipefail: first the tests fail, then they pass
             self.assertIn("pipefail", cmd)
             return subprocess.CompletedProcess(cmd, codes.pop(0), "out", "")
-        (self.root / "job.json").write_text("{}")
+        (self.root / "job.json").write_text("{}", encoding="utf-8")
         stats = {"qwen_tokens": 0, "qwen_made": 0, "read_chars": 0, "changed": [], "last_run": None}
-        with mock.patch.object(worker, "llm", lambda *a: left.pop(0)), mock.patch.object(worker.subprocess, "run", shell):
+        with mock.patch.object(worker, "llm", lambda *a: left.pop(0)), mock.patch.object(worker.subprocess, "run", shell), \
+                mock.patch.object(worker.machine, "no_sandbox", lambda: ""):
             report = worker.agent_loop({**self.job, "allow_run": True, "task": "t", "max_steps": 5}, self.root, stats)
         self.assertEqual(report, "now it works")
 
@@ -198,11 +210,11 @@ class TestVerifiedBeforeFinish(SandboxTestBase):
 class TestStop(SandboxTestBase):
 
     def stopped(self, *who):
-        (self.root / "job.json").write_text("{}")
+        (self.root / "job.json").write_text("{}", encoding="utf-8")
         with mock.patch.object(worker, "JOBS", self.root.parent):
             worker.request_stop(self.root.name, *who)
         report = worker.agent_loop({**self.job, "task": "t", "max_steps": 3}, self.root, {})
-        return report, json.loads((self.root / "job.json").read_text())["unfinished"]
+        return report, json.loads((self.root / "job.json").read_text(encoding="utf-8"))["unfinished"]
 
     def test_the_report_says_who_stopped_it_and_that_it_is_unfinished(self):
         self.assertEqual(self.stopped()[1], "stopped by the user")
@@ -217,7 +229,7 @@ class TestCutOffReply(SandboxTestBase):
 
     def run_loop(self, *replies):
         job = {**self.job, "task": "t", "max_steps": len(replies)}
-        (self.root / "job.json").write_text("{}")
+        (self.root / "job.json").write_text("{}", encoding="utf-8")
         self.calls, left = [], list(replies)
 
         def llm(messages, stats=None, think=True):

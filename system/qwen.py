@@ -10,14 +10,10 @@
 """
 
 import argparse
-import fcntl
 import hashlib
 import json
-import os
 import re
 import shutil
-import signal
-import subprocess
 import sys
 import time
 import urllib.error
@@ -25,6 +21,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import machine  # noqa: E402
 import place  # noqa: E402
 import plugins  # noqa: E402
 
@@ -61,13 +58,8 @@ def healthy():
 
 
 def server_pid():
-    """The pid of our running server, or None. Its command line is checked, because the number alone proves nothing:
-    a crashed server keeps it as a zombie (empty command line), and after a reboot another program can have it."""
-    try:
-        pid = int(PIDFILE.read_text())
-        return pid if b"llama-server" in Path(f"/proc/{pid}/cmdline").read_bytes() else None
-    except (OSError, ValueError):
-        return None
+    """The pid of our running server, or None."""
+    return machine.running(PIDFILE, "llama-server")
 
 
 def vision_file():
@@ -85,18 +77,15 @@ def start(wait=240):
         return "already running"
     if not server_pid():
         if not shutil.which(SERVER_CMD[0]):
-            raise RuntimeError(f"the local AI needs {SERVER_CMD[0]}, a program of llama.cpp, and it is not there. Everything without AI works")
+            raise RuntimeError(f"the local AI needs {SERVER_CMD[0]}, a program of llama.cpp, and it is not there{machine.how_to_get(SERVER_CMD[0])}. Everything without AI works")
         if not Path(MODEL).exists():
-            raise RuntimeError(f"the local AI has no model yet: {place.nice(MODEL)} is not there. Another one: model = \"…\" under [qwen] in {place.nice(place.settings_file())}. Everything without AI works")
+            raise RuntimeError(f"the local AI has no model yet: {place.nice(MODEL)} is not there. `aglow ai` helps you to choose one. Everything without AI works")
         STATE.mkdir(parents=True, exist_ok=True)
-        with LOG.open("w") as log:
-            proc = subprocess.Popen(server_command(), stdout=log, stderr=subprocess.STDOUT,
-                                    stdin=subprocess.DEVNULL, start_new_session=True)
-        PIDFILE.write_text(str(proc.pid))
+        with LOG.open("wb") as log:
+            proc = machine.detached(server_command(), log)
+        machine.note_pid(PIDFILE, proc.pid)
         touch_used()
-        subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve()), "watchdog"],
-                         start_new_session=True, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        machine.detached(machine.python(Path(__file__).resolve(), "watchdog"))
     t0 = time.time()
     while time.time() - t0 < wait:
         if healthy():
@@ -111,7 +100,7 @@ def stop():
     pid = server_pid()
     if not pid:
         return "not running"
-    os.kill(pid, signal.SIGTERM)
+    machine.end(pid)
     for _ in range(20):
         if not server_pid():
             break
@@ -128,7 +117,7 @@ def status():
 
 def touch_used():
     STATE.mkdir(parents=True, exist_ok=True)
-    LAST_USED.write_text(str(time.time()))
+    LAST_USED.write_text(str(time.time()), encoding="utf-8")
 
 
 def worker_busy():
@@ -136,13 +125,11 @@ def worker_busy():
     lock = STATE / "worker.lock"
     if not lock.exists():
         return False
-    with lock.open("a") as f:
-        try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            fcntl.flock(f, fcntl.LOCK_UN)
+    try:
+        with machine.locked(lock, wait=False):
             return False
-        except OSError:
-            return True
+    except OSError:
+        return True
 
 
 def watchdog():
@@ -151,7 +138,7 @@ def watchdog():
         if not server_pid():
             return
         try:
-            idle = time.time() - float(LAST_USED.read_text())
+            idle = time.time() - float(LAST_USED.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             idle = 0
         if idle > IDLE_MIN * 60 and not worker_busy():
@@ -227,8 +214,7 @@ def open_eyes(wait=600):
         return
     if not vision_file():
         raise RuntimeError(f"Qwen cannot see pictures: {VISION_NAME} is missing beside the model")
-    with open(STATE / "eyes.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with machine.locked(STATE / "eyes.lock"):
         t0 = time.time()
         while not can_see():
             if not busy():
@@ -284,6 +270,8 @@ def parse_json(text):
 
 def is_private(path):
     p = path.resolve()
+    if machine.strange(p) and not p.is_relative_to(place.DATA):
+        return True
     return any(p == d or d in p.parents for d in PRIVATE)
 
 

@@ -79,7 +79,7 @@ def build(home, today=None):
     write("telescope/Mirror.md", "# Mirror\n\nA parabolic mirror brings parallel light to one point: the focus.\n")
     settings = home / ".config/aglow-tui"
     (settings / "plugins/telescope").mkdir(parents=True, exist_ok=True)
-    (settings / "config.toml").write_text('[home]\ngoal = "Science fair"\n\n[plugins]\non = ["ib", "convert", "telescope"]\n', encoding="utf-8")
+    (settings / "config.toml").write_text('[home]\ngoal = "Science fair"\n\n[plugins]\non = ' + json.dumps(["ib", *(["convert"] if sys.platform == "linux" else []), "telescope"]) + "\n", encoding="utf-8")
     (settings / "plugins/telescope/plugin.toml").write_text(
         'title = "Telescope"\nabout = "notes of the astronomy club"\napi = 1\n\n[vault]\nfolder = "~/aglow-notes/telescope"\n', encoding="utf-8")
     (home / "tui.json").write_text(json.dumps({"dashboard": {"split": "columns", "groups": [
@@ -142,7 +142,7 @@ def fill(today=None):
 
 def own_model():
     """Your local model, if there is one: then the chat works in the demo, too. Asked before the demo is the home folder."""
-    r = subprocess.run([sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {str(SYSTEM)!r}); import qwen; print(qwen.MODEL)"], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-X", "utf8", "-I", "-c", f"import sys; sys.path.insert(0, {str(SYSTEM)!r}); import qwen; print(qwen.MODEL)"], capture_output=True, text=True, encoding="utf-8")
     return r.stdout.strip()
 
 
@@ -151,15 +151,15 @@ def enter(home, model="", kind=""):
     if model and Path(model).exists():
         with open(home / ".config/aglow-tui/config.toml", "a", encoding="utf-8") as f:
             f.write(f"\n[qwen]\nmodel = {json.dumps(model)}\n")
-    os.environ["HOME"] = str(home)              # every path in Aglow starts at the home folder
+    os.environ["HOME"] = os.environ["USERPROFILE"] = str(home)      # every path in Aglow starts at the home folder (Windows: the second name)
     for name in ("AGLOW_HOME", "AGLOW_CONFIG", "AGLOW_STATE", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
         os.environ.pop(name, None)              # nothing may point to your real files
     os.environ["AGLOW_TUI_CONFIG"] = str(home / "tui.json")
     os.chdir(home)
     if kind:                                    # a program of its own: this one has not read the settings yet
         conf = home / ".config/aglow-tui/config.toml"
-        conf.write_text(conf.read_text(encoding="utf-8").replace('"ib", "convert", ', ""), encoding="utf-8")
-        r = subprocess.run([sys.executable, "-I", str(SYSTEM / "profiles.py"), "use", kind], capture_output=True, text=True)
+        conf.write_text(conf.read_text(encoding="utf-8").replace('"ib", ', "").replace('"convert", ', ""), encoding="utf-8")
+        r = subprocess.run([sys.executable, "-X", "utf8", "-I", str(SYSTEM / "profiles.py"), "use", kind], capture_output=True, text=True, encoding="utf-8")
         if r.returncode:
             sys.exit(r.stderr.strip())
     sys.path.insert(0, str(SYSTEM))
@@ -167,10 +167,13 @@ def enter(home, model="", kind=""):
 
 
 def main(kind=""):
-    with tempfile.TemporaryDirectory(prefix="aglow-demo-") as tmp:
-        enter(build(Path(tmp)), own_model(), kind)
-        sys.argv = [str(SYSTEM / "tui.py")]
-        runpy.run_path(sys.argv[0], run_name="__main__")
+    with tempfile.TemporaryDirectory(prefix="aglow-demo-", ignore_cleanup_errors=True) as tmp:
+        try:
+            enter(build(Path(tmp)), own_model(), kind)
+            sys.argv = [str(SYSTEM / "tui.py")]
+            runpy.run_path(sys.argv[0], run_name="__main__")
+        finally:
+            os.chdir(SYSTEM)                    # Windows does not delete the folder a program stands in
 
 
 if __name__ == "__main__":

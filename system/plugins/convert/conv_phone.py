@@ -131,7 +131,7 @@ def start_convert():
     from . import convert
     if convert.progress():
         return "It is running already."
-    log = open(cc.STATE / "phone-convert.log", "w")
+    log = open(cc.STATE / "phone-convert.log", "w", encoding="utf-8")
     subprocess.Popen(convert.COMMAND, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     return "Started. You can close this page."
 

@@ -31,6 +31,7 @@ from collections import namedtuple
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import machine  # noqa: E402
 import place  # noqa: E402
 
 API = 1                                  # grows when an old plugin would no longer work
@@ -41,7 +42,7 @@ RESERVED = {"dash", "schedule", "countdown", "maker", "agents", "inbox", "shortc
             "refresh", "broken", "reindex", "reminder", "stop",
             "recall", "read", "links", "list", "grep", "look", "plan", "search", "shortcut", "open", "system", "worker", "aglow", "capture",
             "card", "remember", "forget", "undo", "note",                     # tools of the chat
-            "setup", "doctor", "plugin", "profile", "ask", "do", "index", "help",        # commands
+            "setup", "doctor", "plugin", "profile", "ai", "ask", "do", "index", "help",        # commands
             "summarize"}                                                      # tasks of the night
 PART = re.compile(r"[a-z][a-z0-9_]{0,19}")
 LEVELS = ("look", "do", "ask", "hard")   # as in control.py: what may run without a question
@@ -83,9 +84,14 @@ class Plugin:
         self.vault = self._vault() if vault else None
         self.needs = m.get("needs") if isinstance(m.get("needs"), dict) else {}
 
+    def elsewhere(self):
+        """"works only on Linux" when this plugin can't run on this system, else ""."""
+        systems = self.needs.get("systems", [])
+        return "" if not systems or machine.SYSTEM in systems else "works only on " + " and ".join({"linux": "Linux", "mac": "macOS", "windows": "Windows"}.get(x, x) for x in systems)
+
     def missing(self):
         """What it needs and this computer has not: [text]. It may work without some of it."""
-        out, packages = [], [x for x in self.needs.get("packages", []) if not any((place.CODE.parent / ".venv").glob(f"lib*/python3*/site-packages/{x}"))]
+        out, packages = [], [x for x in self.needs.get("packages", []) if not any(any((place.CODE.parent / ".venv").glob(g)) for g in (f"lib*/python3*/site-packages/{x}", f"Lib/site-packages/{x}"))]
         if programs := [x for x in self.needs.get("programs", []) if not shutil.which(x)]:
             out.append("programs that are not there: " + ", ".join(programs))
         if packages:
@@ -235,10 +241,12 @@ class Registry:
                 except Broken as e:
                     self.problems[d.name] = str(e)
         names = [n for n in names if isinstance(n, str)] if isinstance(names, (list, tuple)) else []
-        self.on = [n for n in dict.fromkeys(names) if n in self.installed]
+        self.on = [n for n in dict.fromkeys(names) if n in self.installed and not self.installed[n].elsewhere()]
         for n in names:
             if n not in self.installed:
                 self.problems.setdefault(n, "it is switched on but not there")
+            elif why := self.installed[n].elsewhere():
+                self.problems.setdefault(n, why)
 
     # ----- vaults: only the plugin.toml is needed, no code runs
 
@@ -254,12 +262,12 @@ class Registry:
         """The vaults in Aglow's settings: searched, a part of the brain with its own name, read-only for the agent."""
         s, agent = cfg.setdefault("search", {}), cfg.setdefault("agent", {})
         for v in self.vaults:
-            path = str(v.folder)
+            path, piece = str(v.folder), v.folder.as_posix() + "/"
             if v.search and path not in s.setdefault("roots", []):
                 s["roots"] = [*s["roots"], path]
-            s["areas"] = {v.name: [path + "/"], **s.get("areas", {})}
+            s["areas"] = {v.name: [piece], **s.get("areas", {})}
             if v.weight != 1.0:
-                s["trust"] = {path + "/": v.weight, **s.get("trust", {})}
+                s["trust"] = {piece: v.weight, **s.get("trust", {})}
             agent["hubs"] = [*agent.get("hubs", []), path]
         return cfg
 
@@ -546,6 +554,8 @@ def main(argv=None):
         elif a.cmd in ("on", "off"):
             if a.cmd == "on" and a.name not in reg.installed:
                 raise Broken(reg.problems.get(a.name) or f"there is no plugin called {a.name}: aglow plugin list")
+            if a.cmd == "on" and (why := reg.installed[a.name].elsewhere()):
+                raise Broken(f"{reg.installed[a.name].title} {why}")
             switch(a.name, a.cmd == "on")
             own = a.cmd == "on" and place.CODE not in reg.installed[a.name].folder.parents and (reg.installed[a.name].folder / "plugin.py").exists()
             print(f"{a.name} is {a.cmd}. Start Aglow again to see it." + ("\nIts code runs with all your rights: only use plugins you trust." if own else ""))

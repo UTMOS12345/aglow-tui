@@ -12,6 +12,7 @@ import selfcode
 GOOD = "import unittest\nimport thing\n\n\nclass T(unittest.TestCase):\n    def test_it(self):\n        self.assertEqual(thing.double(2), 4)\n"
 
 
+@unittest.skipIf(selfcode.machine.WINDOWS, "its tests need a sandbox")
 class SelfCodeTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -19,33 +20,38 @@ class SelfCodeTests(unittest.TestCase):
         root = Path(tmp.name).resolve()
         self.main, self.folder = root / "main", root / "copy"
         (self.main / "system").mkdir(parents=True)
-        (self.main / "system/thing.py").write_text("def double(x):\n    return x + x\n")
-        (self.main / "system/test_thing.py").write_text(GOOD)
-        (self.main / "note.md").write_text("his note\n")
+        (self.main / "system/thing.py").write_text("def double(x):\n    return x + x\n", encoding="utf-8")
+        (self.main / "system/test_thing.py").write_text(GOOD, encoding="utf-8")
+        (self.main / "note.md").write_text("his note\n", encoding="utf-8")
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "t")
         self.git("config", "user.email", "t@t")
         self.commit()
         # the sandbox itself is tested with the worker; here the command runs directly in the copy, in the same shell
+        self.enterContext(mock.patch.object(selfcode.machine, "no_sandbox", lambda: ""))
         self.assertIn("pipefail", " ".join(selfcode.worker.sandbox_cmd("x", {"workdir": "/tmp", "read_dirs": []})))
         self.enterContext(mock.patch.object(selfcode.worker, "sandbox_cmd", side_effect=lambda cmd, job: ["bash", "-o", "pipefail", "-c", f"cd '{job['workdir']}' && {cmd}"]))
         self.copy = selfcode.Copy.open("Make it faster!", self.main, self.folder)
 
+    def test_never_without_a_sandbox(self):
+        with mock.patch.object(selfcode.machine, "no_sandbox", lambda: "no sandbox here"), self.assertRaisesRegex(selfcode.Refused, "no sandbox here"):
+            selfcode.Copy.open("x", self.main, self.folder.with_name("other"))
+
     def git(self, *a):
-        return subprocess.run(["git", "-C", str(self.main), *a], check=True, capture_output=True, text=True).stdout
+        return subprocess.run(["git", "-C", str(self.main), *a], check=True, capture_output=True, text=True, encoding="utf-8").stdout
 
     def commit(self):
         self.git("add", "-A")
         self.git("commit", "-qm", "x")
 
     def write(self, text, name="thing.py"):
-        (self.folder / "system" / name).write_text(text)
+        (self.folder / "system" / name).write_text(text, encoding="utf-8")
 
     def test_tested_change_gets_in(self):
         self.write("def double(x):\n    return 2 * x\n")
         self.assertIn("all 1 tests passed", self.copy.check())
         self.assertIn("merged", self.copy.merge())
-        self.assertIn("2 * x", (self.main / "system/thing.py").read_text())
+        self.assertIn("2 * x", (self.main / "system/thing.py").read_text(encoding="utf-8"))
         self.assertFalse(self.folder.exists())
         self.assertNotIn("agent/", self.git("branch"))
 
@@ -82,28 +88,28 @@ class SelfCodeTests(unittest.TestCase):
         self.write("def double(x):\n    return 5 * x\n")                 # changed again after the tests
         with self.assertRaisesRegex(selfcode.Refused, "check first"):
             self.copy.merge()
-        self.assertIn("x + x", (self.main / "system/thing.py").read_text())
+        self.assertIn("x + x", (self.main / "system/thing.py").read_text(encoding="utf-8"))
 
     def test_his_open_changes_are_safe(self):
         self.write("def double(x):\n    return 2 * x\n")
         self.copy.check()
-        (self.main / "note.md").write_text("his note, longer\n")          # another file: fine
-        (self.main / "system/thing.py").write_text("def double(x):\n    return x + x  # his\n")
+        (self.main / "note.md").write_text("his note, longer\n", encoding="utf-8")          # another file: fine
+        (self.main / "system/thing.py").write_text("def double(x):\n    return x + x  # his\n", encoding="utf-8")
         with self.assertRaisesRegex(selfcode.Refused, "system/thing.py"):
             self.copy.merge()
-        self.assertIn("# his", (self.main / "system/thing.py").read_text())
+        self.assertIn("# his", (self.main / "system/thing.py").read_text(encoding="utf-8"))
         self.git("checkout", "system/thing.py")
         self.copy.merge()
-        self.assertEqual((self.main / "note.md").read_text(), "his note, longer\n")
+        self.assertEqual((self.main / "note.md").read_text(encoding="utf-8"), "his note, longer\n")
 
     def test_clash_with_new_commits(self):
         self.write("def double(x):\n    return 2 * x\n")
         self.copy.check()
-        (self.main / "system/thing.py").write_text("def double(x):\n    return x * 2.0\n")
+        (self.main / "system/thing.py").write_text("def double(x):\n    return x * 2.0\n", encoding="utf-8")
         self.commit()
         with self.assertRaisesRegex(selfcode.Refused, "same lines"):
             self.copy.merge()
-        self.assertIn("2.0", (self.main / "system/thing.py").read_text())
+        self.assertIn("2.0", (self.main / "system/thing.py").read_text(encoding="utf-8"))
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     def test_drop_keeps_a_way_back(self):

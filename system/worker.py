@@ -12,12 +12,9 @@ by calling `finish` with a report, or when it runs out of steps.
 """
 
 import argparse
-import fcntl
 import json
 import os
 import re
-import shutil
-import signal
 import subprocess
 import sys
 import time
@@ -26,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import machine  # noqa: E402
 import place  # noqa: E402
 import qwen  # noqa: E402  (server management + privacy list)
 
@@ -106,6 +104,8 @@ def system_folders(*folders):
 
 
 def sandbox_cmd(command, job):
+    if why := machine.no_sandbox():
+        raise Refused(why)
     wd = job["workdir"]
     args = ["bwrap", "--die-with-parent", "--unshare-net", "--unshare-pid", "--new-session",
             "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc", "--ro-bind-try", "/opt", "/opt",
@@ -136,7 +136,7 @@ def tool_call(name, a, job):
     if name == "write_file":
         p = resolve(a["path"], job, write=True)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(a["content"], encoding="utf-8")
+        machine.write_like(p, a["content"])
         return f"wrote {p} ({len(a['content'])} chars)"
     if name == "edit_file":
         p = resolve(a["path"], job, write=True)
@@ -144,13 +144,13 @@ def tool_call(name, a, job):
         n = text.count(a["old"])
         if n != 1:
             raise Refused(f"'old' text found {n} times in {p}; it must match exactly once")
-        p.write_text(text.replace(a["old"], a["new"]), encoding="utf-8")
+        machine.write_like(p, text.replace(a["old"], a["new"]))
         return f"edited {p}"
     if name == "run":
         if not job["allow_run"]:
             raise Refused("running commands is not allowed for this job")
         r = subprocess.run(sandbox_cmd(a["command"], job), capture_output=True, text=True,
-                           timeout=CMD_TIMEOUT)
+                           timeout=CMD_TIMEOUT, encoding="utf-8")
         return f"exit code {r.returncode}\n{(r.stdout + r.stderr).strip()}"
     raise Refused(f"unknown tool {name}")
 
@@ -194,19 +194,18 @@ def log(job_dir, entry):
 
 def set_status(job_dir, **kw):
     path = job_dir / "job.json"
-    job = json.loads(path.read_text())
+    job = json.loads(path.read_text(encoding="utf-8"))
     job.update(kw)
     new = job_dir / "job.json.new"      # in one move: the night shift and the TUI never read a half-written file
-    new.write_text(json.dumps(job, indent=2))
-    new.replace(path)
+    new.write_text(json.dumps(job, indent=2), encoding="utf-8")
+    machine.replace(new, path)
     return job
 
 
 def run_job(job_id):
     job_dir = JOBS / job_id
     LOCK.parent.mkdir(parents=True, exist_ok=True)
-    with LOCK.open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)  # one worker at a time; others wait here as "queued"
+    with machine.locked(LOCK):  # one worker at a time; others wait here as "queued"
         job = set_status(job_dir, status="running", started=datetime.now().isoformat(timespec="seconds"))
         stats = {"qwen_tokens": 0, "qwen_made": 0, "read_chars": 0, "changed": [], "last_run": None}
         try:
@@ -224,12 +223,7 @@ def run_job(job_id):
         qwen.record_saving("worker", saved, stats["qwen_tokens"], job["task"])
         set_status(job_dir, status=status, finished=datetime.now().isoformat(timespec="seconds"),
                    qwen_tokens=stats["qwen_tokens"], saved_estimate=saved)
-        notify(f"Qwen job {status}", job["task"][:120])
-
-
-def notify(title, body):
-    if shutil.which("notify-send"):
-        subprocess.run(["notify-send", "-a", "Aglow", title, body], capture_output=True, timeout=10)
+        machine.notify(f"Qwen job {status}", job["task"][:120])
 
 
 def review_summary(job, stats):
@@ -238,9 +232,9 @@ def review_summary(job, stats):
     wd = job["workdir"]
     if job.get("git_head_at_start"):
         diff = subprocess.run(["git", "-C", wd, "diff", "--stat", job["git_head_at_start"]],
-                              capture_output=True, text=True).stdout.strip()
+                              capture_output=True, text=True, encoding="utf-8").stdout.strip()
         new = subprocess.run(["git", "-C", wd, "ls-files", "--others", "--exclude-standard"],
-                             capture_output=True, text=True).stdout.strip()
+                             capture_output=True, text=True, encoding="utf-8").stdout.strip()
         out.append("Changed (git diff --stat vs start):\n" + (diff or "(no tracked changes)"))
         if new:
             out.append("New untracked files:\n" + new)
@@ -248,7 +242,7 @@ def review_summary(job, stats):
         rows = []
         for f in dict.fromkeys(stats["changed"]):
             try:
-                rows.append(f"  {f}  ({len(Path(f).read_text(errors='replace').splitlines())} lines)")
+                rows.append(f"  {f}  ({len(Path(f).read_text(errors='replace', encoding="utf-8").splitlines())} lines)")
             except OSError:
                 rows.append(f"  {f}  (gone)")
         out.append("Files written/edited:\n" + "\n".join(rows))
@@ -371,6 +365,8 @@ def new_job(task, workdir, read_dirs=(), allow_run=False, max_steps=40, origin="
         raise ValueError(f"work folder {wd} does not exist")
     if qwen.is_private(wd):
         raise ValueError(f"{wd} is private")
+    if allow_run and (why := machine.no_sandbox()):
+        raise ValueError(f"{why}. Start the task without running commands")
     rds = [str(Path(d).expanduser().resolve()) for d in read_dirs]
     for d in rds:
         if qwen.is_private(Path(d)):
@@ -383,31 +379,26 @@ def new_job(task, workdir, read_dirs=(), allow_run=False, max_steps=40, origin="
            "steps": 0, "origin": origin}
     if (wd / ".git").exists():
         head = subprocess.run(["git", "-C", str(wd), "rev-parse", "--short", "HEAD"],
-                              capture_output=True, text=True).stdout.strip()
+                              capture_output=True, text=True, encoding="utf-8").stdout.strip()
         job["git_head_at_start"] = head or None
-    (job_dir / "job.json").write_text(json.dumps(job, indent=2))
-    proc = subprocess.Popen([sys.executable, "-I", __file__, "run", job_id], start_new_session=True,
-                            stdin=subprocess.DEVNULL, stdout=(job_dir / "worker.log").open("w"),
-                            stderr=subprocess.STDOUT)
-    (job_dir / "pid").write_text(str(proc.pid))
+    (job_dir / "job.json").write_text(json.dumps(job, indent=2), encoding="utf-8")
+    with (job_dir / "worker.log").open("wb") as out:
+        proc = machine.detached(machine.python(__file__, "run", job_id), out)
+    machine.note_pid(job_dir / "pid", proc.pid)
     return job_id
 
 
 def process(job_id):
-    """The pid of the job's process while it runs, else None (a killed one has an empty command line)."""
-    try:
-        pid = int((JOBS / job_id / "pid").read_text())
-        return pid if job_id.encode() in Path(f"/proc/{pid}/cmdline").read_bytes() else None
-    except (OSError, ValueError):
-        return None
+    """The pid of the job's process while it runs, else None."""
+    return machine.running(JOBS / job_id / "pid", job_id)
 
 
 def give_up(job_id, why):
     """End a job from outside: end its process if it still runs, and leave a report, so that it never stays "running"."""
     job_dir = JOBS / job_id
     if pid := process(job_id):
-        os.killpg(pid, signal.SIGKILL)          # it has its own group; a sandboxed command ends with it
-    job = json.loads((job_dir / "job.json").read_text())
+        machine.end(pid, group=True)            # a sandboxed command ends with it
+    job = json.loads((job_dir / "job.json").read_text(encoding="utf-8"))
     left = (review_summary({**job, "allow_run": False}, {"changed": [], "last_run": None})
             if job.get("git_head_at_start") else "Check the work folder for partial changes.")
     (job_dir / "result.md").write_text(f"No report from the worker: {why}. Nothing below is verified.\n\n{left}\n",
@@ -441,13 +432,13 @@ def show(job_id, tail=8):
         if not matches:
             raise ValueError(f"no job {job_id}")
         job_dir = matches[-1]
-    job = json.loads((job_dir / "job.json").read_text())
+    job = json.loads((job_dir / "job.json").read_text(encoding="utf-8"))
     out = [f"job {job['id']}: {job['status']} · step {job.get('steps', 0)}/{job['max_steps']}",
            f"task: {job['task']}", f"folder: {job['workdir']}"]
     tr = job_dir / "transcript.jsonl"
     if tr.exists():
         out.append("recent steps:")
-        for line in tr.read_text().splitlines()[-tail:]:
+        for line in tr.read_text(encoding="utf-8").splitlines()[-tail:]:
             e = json.loads(line)
             if "tool" in e:
                 arg = e.get("args", {}).get("path") or e.get("args", {}).get("command") or ""
@@ -456,10 +447,10 @@ def show(job_id, tail=8):
                 out.append(f"  {e['step']:>2}. (said) {e['say'][:100]}")
     res = job_dir / "result.md"
     if res.exists():
-        out += ["", "REPORT:", res.read_text().strip()]
+        out += ["", "REPORT:", res.read_text(encoding="utf-8").strip()]
         if job.get("git_head_at_start"):
             diff = subprocess.run(["git", "-C", job["workdir"], "status", "--short"],
-                                  capture_output=True, text=True).stdout.strip()
+                                  capture_output=True, text=True, encoding="utf-8").stdout.strip()
             out += ["", "git status now:", diff or "(no changes)"]
     return "\n".join(out)
 
@@ -468,7 +459,7 @@ def list_jobs(n=10):
     rows = []
     for d in sorted(JOBS.glob("*"))[-n:]:
         try:
-            j = json.loads((d / "job.json").read_text())
+            j = json.loads((d / "job.json").read_text(encoding="utf-8"))
             rows.append(f"{j['id']:<48} {j['status']:<8} {j.get('steps', 0):>3} steps")
         except (OSError, ValueError):
             pass

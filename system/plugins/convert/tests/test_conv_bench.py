@@ -47,7 +47,7 @@ class BenchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "samples/one").mkdir(parents=True)
-            (root / "samples/one/expected.json").write_text(json.dumps({"keep": ["42"]}))
+            (root / "samples/one/expected.json").write_text(json.dumps({"keep": ["42"]}), encoding="utf-8")
             asked = []
 
             def convert(sample, work, chat, facts=True):

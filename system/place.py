@@ -21,7 +21,7 @@ def _folder(variable, xdg, standard):
     if os.environ.get(variable):
         return Path(os.environ[variable]).expanduser()
     base = os.environ.get(xdg, "") if xdg else ""
-    return (Path(base) if base.startswith("/") else HOME / standard) / "aglow-tui" if xdg else HOME / standard
+    return (Path(base) if Path(base).is_absolute() else HOME / standard) / "aglow-tui" if xdg else HOME / standard
 
 
 CONFIG = _folder("AGLOW_CONFIG", "XDG_CONFIG_HOME", ".config")
@@ -58,7 +58,7 @@ DATA = _notes()
 
 def expand(path, data=None):
     """A path from the settings. ~/aglow-notes means the notes folder, wherever it is."""
-    text = str(path)
+    text = str(path).replace("~\\", "~/", 1)
     if text == NOTES or text.startswith(NOTES + "/"):
         return (data or DATA) / text[len(NOTES):].lstrip("/")
     return Path(text).expanduser()
@@ -67,7 +67,7 @@ def expand(path, data=None):
 def nice(path):
     """~/x instead of /home/me/x."""
     path = Path(path)
-    return f"~/{path.relative_to(HOME)}" if path != HOME and path.is_relative_to(HOME) else str(path)
+    return f"~/{path.relative_to(HOME).as_posix()}" if path != HOME and path.is_relative_to(HOME) else str(path)
 
 
 def merged(base, own):
