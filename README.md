@@ -107,7 +107,7 @@ Aglow downloads nothing by itself: `aglow ai` shows where to get a model (from 3
 | Note converter (`convert`) | yes | no |
 | Reminder for cards | systemd timer | Task Scheduler |
 
-Every change is tested on a clean Linux and a clean Windows on GitHub: all tests, the dashboard in a real terminal, and on Windows also the installation of both AI programs and a first answer. These computers have no graphics card. macOS and WSL are not tested. If something breaks, please open an issue with what `aglow doctor` says.
+GitHub tests every change on a clean Linux and a clean Windows: all tests, and the dashboard in a real terminal. The installation of both AI programs and a first answer were tested on Windows, too, but on a computer without a graphics card. macOS and WSL are not tested. If something breaks, please open an issue with what `aglow doctor` says.
 
 ## The core and its plugins
 
