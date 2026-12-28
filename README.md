@@ -107,7 +107,7 @@ Aglow downloads nothing by itself: `aglow ai` shows where to get a model (from 3
 | Note converter (`convert`) | yes, in a sandbox (bubblewrap) | yes, in a sandbox (AppContainer, a part of Windows) |
 | Reminder for cards | systemd timer | Task Scheduler |
 
-GitHub tests every change on a clean Linux and a clean Windows: all tests, and the dashboard in a real terminal. The installation of both AI programs and a first answer were tested on Windows, too, but on a computer without a graphics card. macOS and WSL are not tested. If something breaks, please open an issue with what `aglow doctor` says.
+GitHub tests every change on a clean Linux and a clean Windows: all tests, and the dashboard in a real terminal. The installation of both AI programs and a first answer were tested on Windows, too, but on a computer without a graphics card. The note converter is tested on Windows from the installation to the finished PDF; the reading of photos by an AI was only tried on Linux. macOS and WSL are not tested. If something breaks, please open an issue with what `aglow doctor` says.
 
 ## The core and its plugins
 
@@ -134,7 +134,7 @@ aglow convert install       # Windows: shows what is missing and installs it aft
 aglow doctor
 ```
 
-Calculations that the AI writes, LaTeX and pictures run in a sandbox: no internet, none of your files, limits for time and memory. On Windows it is an AppContainer, as in web browsers. Before it is used, a small program inside tries to get out; if that works, nothing is run. [winbox.py](system/winbox.py) explains it.
+Calculations that the AI writes, and LaTeX with its pictures, run in a sandbox: no internet, none of your files, limits for time and memory. On Windows it is an AppContainer, as in web browsers. Before it is used, a small program inside tries to get out; if that works, nothing is run. [winbox.py](system/winbox.py) explains it.
 
 ## How it works
 
