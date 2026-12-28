@@ -200,10 +200,10 @@ class WorkTaskTest(unittest.TestCase):
 
     def run_task(self, code, until=None):
         """Run a work task whose worker process runs `code` (d = the job folder, end() = report as the real worker does)."""
-        head = ("import json, sys, time, pathlib\nd = pathlib.Path(sys.argv[1])\n"
+        head = (f"import json, sys, time, pathlib\nsys.path.insert(0, {str(Path(night.__file__).parent)!r})\nimport machine\nd = pathlib.Path(sys.argv[1])\n"
                 "def end(**kw):\n    (d / 'result.md').write_text('the report')\n"
                 "    j = json.loads((d / 'job.json').read_text()); j.update(status='done', steps=3, **kw)\n"
-                "    (d / 'job.new').write_text(json.dumps(j)); (d / 'job.new').replace(d / 'job.json')\n")
+                "    (d / 'job.new').write_text(json.dumps(j)); machine.replace(d / 'job.new', d / 'job.json')\n")
         popen = subprocess.Popen
 
         def start(cmd, **kw):

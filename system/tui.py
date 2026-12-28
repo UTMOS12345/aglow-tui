@@ -109,8 +109,8 @@ MONO = Theme(
 
 def load_json(path, default):
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        return json.loads(aglow.read(path) or "null") or default
+    except ValueError:
         return default
 
 
@@ -518,7 +518,7 @@ class AgentsPlate(Plate):
         out = []
         for d in sorted(worker.JOBS.glob("*"))[::-1][:20]:
             try:
-                out.append(json.loads((d / "job.json").read_text(encoding="utf-8")))
+                out.append(json.loads(machine.read(d / "job.json")))
             except (OSError, ValueError):
                 pass
         return out

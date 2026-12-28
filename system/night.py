@@ -193,7 +193,7 @@ def wait_for(jid, end):
     asked = None
     while True:
         running = worker.process(jid)       # looked up before the status: a job that finishes just now has not died
-        job = json.loads((worker.JOBS / jid / "job.json").read_text(encoding="utf-8"))
+        job = json.loads(machine.read(worker.JOBS / jid / "job.json"))
         if job["status"] in ("done", "failed"):
             return job
         if not running:
@@ -417,7 +417,7 @@ def stop():
         return "not running"
     (STATE.parent / "night.stop").touch()
     jobs = [d for d in worker.JOBS.glob("*") if (d / "job.json").exists()
-            and json.loads((d / "job.json").read_text(encoding="utf-8")).get("status") == "running"]
+            and json.loads(machine.read(d / "job.json")).get("status") == "running"]
     for d in jobs:
         worker.request_stop(d.name)
     return "stopping after the current task"

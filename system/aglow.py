@@ -49,17 +49,31 @@ def tui_file():
     return Path(os.environ.get("AGLOW_TUI_CONFIG") or place.CONFIG / "tui.json")
 
 
+UNREAD = set()          # files that are there, but could not be read
+
+
 def read(path):
+    """The text of a file, None if it is not there. None also if it can't be read, but then write_safe does not touch it:
+    else `(read(f) or "") + line` would make an empty note of a file that a sync program had locked for a moment."""
     try:
-        return path.read_text(encoding="utf-8")
-    except OSError:
+        text = machine.read(path)
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
         return None
+    except OSError:
+        UNREAD.add(Path(path).resolve())
+        return None
+    if UNREAD:
+        UNREAD.discard(Path(path).resolve())
+    return text
 
 
 def write_safe(path, text):
     """Replace a whole file at once, so a crash leaves the old text or the new one, never half of it.
     Every call has its own temp file (hidden, so Obsidian ignores it): two programs can't mix their text."""
     path = Path(path).resolve()                    # a link stays a link
+    if path in UNREAD and path.exists():
+        read(path)                                 # it can be read again? Then the next try may write
+        raise PermissionError(f"{path.name} could not be read just now (does another program use it?), so it is not overwritten. Try again")
     mode = path.stat().st_mode & 0o777 if path.exists() else None
     if mode is not None and not os.access(path, os.W_OK):
         raise PermissionError(f"{path} is read-only")

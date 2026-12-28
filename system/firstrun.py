@@ -169,6 +169,8 @@ def notes_folder(text):
     real = f.resolve()
     if place.HOME.resolve().is_relative_to(real):
         raise Stop("please choose a folder of its own, not your whole home folder")
+    if real == Path(real.anchor):
+        raise Stop(f"please choose a folder of its own, not the whole disk {real}")
     if any((p / "system/aglow.py").exists() for p in (real, *real.parents)):
         raise Stop(f"{nice(f)} belongs to a copy of the Aglow program; please choose a folder outside of it")
     if (f / ".obsidian").is_dir():

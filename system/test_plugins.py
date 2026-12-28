@@ -201,7 +201,7 @@ class VaultTest(Base):
     def test_settings_get_the_folder(self):
         self.make("science", self.toml)
         cfg = self.reg("science").extend({"search": {"roots": ["~/x"], "areas": {}}, "agent": {"hubs": []}})
-        self.assertEqual(cfg["search"], {"roots": ["~/x", str(self.notes)], "areas": {"science": [f"{self.notes}/"]}, "trust": {f"{self.notes}/": 1.3}})
+        self.assertEqual(cfg["search"], {"roots": ["~/x", str(self.notes)], "areas": {"science": [f"{self.notes.as_posix()}/"]}, "trust": {f"{self.notes.as_posix()}/": 1.3}})
         self.assertEqual(cfg["agent"]["hubs"], [str(self.notes)])
 
     def test_off_means_not_searched_but_still_private(self):

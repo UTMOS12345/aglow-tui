@@ -189,7 +189,7 @@ class RefuseTest(Base):
         (self.home / "Aglow/system").mkdir(parents=True)
         (self.home / "Aglow/system/aglow.py").write_text("", encoding="utf-8")
         (self.home / "dead").symlink_to(self.home / "nowhere")
-        for part, folder in (("whole home folder", "~"), ("whole home folder", "/"), ("whole home folder", str(self.home.parent)), ("Obsidian vault already", "~/vault"),
+        for part, folder in (("whole home folder", "~"), ("not the whole disk" if os.name == "nt" else "whole home folder", "/"), ("whole home folder", str(self.home.parent)), ("Obsidian vault already", "~/vault"),
                              ("not a folder", "~/file"), ("not a folder", "~/file/notes"), ("copy of the Aglow program", "~/Aglow"),
                              ("copy of the Aglow program", "~/Aglow/notes"), ("copy of the Aglow program", str(CODE.parent / "notes")), ("not a folder", "~/dead")):
             with self.subTest(folder):
@@ -329,7 +329,7 @@ class PartsTest(Base):
 
     def test_notes_folder_in_the_settings(self):
         self.settings.parent.mkdir(parents=True)
-        for text, folder in (("", self.home / "aglow-notes"), ("[notes]\n", self.home / "aglow-notes"), ('[notes]\nfolder = "/x/y"\n', Path("/x/y"))):
+        for text, folder in (("", self.home / "aglow-notes"), ("[notes]\n", self.home / "aglow-notes"), (f'[notes]\nfolder = "{self.home.as_posix()}/x y"\n', self.home / "x y")):
             self.settings.write_text(text, encoding="utf-8")
             self.assertEqual(place._notes(), folder)
         with mock.patch.dict(os.environ, {"AGLOW_HOME": "/env"}):

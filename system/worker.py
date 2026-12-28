@@ -398,7 +398,7 @@ def give_up(job_id, why):
     job_dir = JOBS / job_id
     if pid := process(job_id):
         machine.end(pid, group=True)            # a sandboxed command ends with it
-    job = json.loads((job_dir / "job.json").read_text(encoding="utf-8"))
+    job = json.loads(machine.read(job_dir / "job.json"))
     left = (review_summary({**job, "allow_run": False}, {"changed": [], "last_run": None})
             if job.get("git_head_at_start") else "Check the work folder for partial changes.")
     (job_dir / "result.md").write_text(f"No report from the worker: {why}. Nothing below is verified.\n\n{left}\n",
@@ -432,7 +432,7 @@ def show(job_id, tail=8):
         if not matches:
             raise ValueError(f"no job {job_id}")
         job_dir = matches[-1]
-    job = json.loads((job_dir / "job.json").read_text(encoding="utf-8"))
+    job = json.loads(machine.read(job_dir / "job.json"))
     out = [f"job {job['id']}: {job['status']} · step {job.get('steps', 0)}/{job['max_steps']}",
            f"task: {job['task']}", f"folder: {job['workdir']}"]
     tr = job_dir / "transcript.jsonl"
@@ -459,7 +459,7 @@ def list_jobs(n=10):
     rows = []
     for d in sorted(JOBS.glob("*"))[-n:]:
         try:
-            j = json.loads((d / "job.json").read_text(encoding="utf-8"))
+            j = json.loads(machine.read(d / "job.json"))
             rows.append(f"{j['id']:<48} {j['status']:<8} {j.get('steps', 0):>3} steps")
         except (OSError, ValueError):
             pass

@@ -66,15 +66,26 @@ def locked(path, wait=True):
             _unlock(f)
 
 
-def replace(new, old):
-    """The new file takes the place of the old one. Windows says no while another program has the old one open: try for a second."""
-    for left in range(20, -1, -1):
+def patient(do, seconds=1.0):
+    """do(), on Windows again for a while if it says no: there a file is locked for a moment while another program has it (sync, virus scanner)."""
+    end = time.monotonic() + seconds
+    while True:
         try:
-            return os.replace(new, old)
+            return do()
         except PermissionError:
-            if not WINDOWS or not left:
+            if not WINDOWS or time.monotonic() > end:
                 raise
-            time.sleep(0.05)
+            time.sleep(0.03)
+
+
+def replace(new, old):
+    """The new file takes the place of the old one."""
+    return patient(lambda: os.replace(new, old))
+
+
+def read(path):
+    """The text of a file that another program may write at this moment."""
+    return patient(lambda: Path(path).read_text(encoding="utf-8"), 0.3)
 
 
 def write_like(path, text):

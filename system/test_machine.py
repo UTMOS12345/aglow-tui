@@ -115,6 +115,22 @@ class FileTest(Base):
         self.assertEqual((note.read_bytes(), [f.name for f in self.root.iterdir()]), ("new ✓\n".encode(), ["note.md"]))
         reader.close()
 
+    def test_patience(self):
+        calls = []
+
+        def locked():
+            calls.append(1)
+            if len(calls) < 3:
+                raise PermissionError
+            return "text"
+        with mock.patch.object(machine, "WINDOWS", True):
+            self.assertEqual((machine.patient(locked), len(calls)), ("text", 3))
+            with self.assertRaises(PermissionError):
+                machine.patient(mock.Mock(side_effect=PermissionError), 0.05)
+        calls.clear()
+        with mock.patch.object(machine, "WINDOWS", False), self.assertRaises(PermissionError):         # elsewhere no means no
+            machine.patient(locked)
+
     def test_the_line_ends_of_a_file_stay(self):
         a, b = self.root / "a.py", self.root / "b.py"
         a.write_bytes(b"x = 1\r\ny = 2\r\n")
@@ -336,6 +352,20 @@ class RealWindowsTest(Base):
     def test_memory_and_sleep(self):
         self.assertGreater(machine.memory(), 1)
         machine.stay_awake()
+
+    def test_a_note_that_another_program_has_locked(self):
+        """Really locked: opened without sharing, as some sync programs do."""
+        import ctypes
+        note = self.root / "note.md"
+        note.write_text("his text\n", encoding="utf-8")
+        k = ctypes.windll.kernel32
+        k.CreateFileW.restype, k.CloseHandle.argtypes = ctypes.c_void_p, [ctypes.c_void_p]
+        handle = k.CreateFileW(str(note), 0x80000000, 0, None, 3, 0, None)
+        self.assertIsNone(aglow.read(note))
+        with self.assertRaises(PermissionError):
+            aglow.write_safe(note, "one line\n")
+        threading.Timer(0.1, lambda: k.CloseHandle(handle)).start()
+        self.assertEqual(aglow.read(note), "his text\n")            # waits a moment
 
     def test_a_notification(self):
         self.assertTrue(machine.can_notify())

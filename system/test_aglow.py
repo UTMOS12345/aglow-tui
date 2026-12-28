@@ -351,6 +351,19 @@ class TestWriteSafe(unittest.TestCase):
         self.assertEqual(self.note.read_text(encoding="utf-8"), "old text\n")
         self.assertEqual(self.files(), ["note.md"])       # no temp file left behind
 
+    def test_a_note_that_could_not_be_read_is_never_overwritten(self):
+        """A sync program has the note for a moment. `read(...) or ""` plus one line would be the end of the note."""
+        self.note.write_text("his text\n", encoding="utf-8")
+        with mock.patch.object(aglow.machine, "read", side_effect=PermissionError):
+            text = (aglow.read(self.note) or "") + "one line\n"
+        with self.assertRaisesRegex(PermissionError, "note.md could not be read"):
+            aglow.write_safe(self.note, text)
+        self.assertEqual((self.note.read_text(encoding="utf-8"), self.files()), ("his text\n", ["note.md"]))
+        aglow.write_safe(self.note, aglow.read(self.note) + "one line\n")                  # now it can be read
+        self.assertEqual(self.note.read_text(encoding="utf-8"), "his text\none line\n")
+        self.assertIsNone(aglow.read(self.dir / "nothing.md"))
+        aglow.write_safe(self.dir / "nothing.md", "new\n")                                 # not there is not locked
+
     def test_permissions_and_links_are_kept(self):
         self.note.write_text("old\n", encoding="utf-8")
         self.note.chmod(0o640)
