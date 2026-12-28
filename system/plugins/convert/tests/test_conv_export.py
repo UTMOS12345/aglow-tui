@@ -462,6 +462,21 @@ class ToPdf(Files):
                                capture_output=True, timeout=120)
         self.assertEqual(again.returncode, 0, "the .tex must compile on its own in the output folder")
 
+    def blue(self, r):
+        """How many dots of the finished page are blue, with 72 of them for an inch."""
+        subprocess.run([machine.tool("pdftoppm"), "-r", "72", "-singlefile", r["pdf"], str(self.out / "page")], check=True)
+        page = (self.out / "page.ppm").read_bytes()
+        dots = page[len(page) % 3:]
+        return sum(dots[i + 2] > 150 and dots[i] < 90 for i in range(0, len(dots), 3))
+
+    @unittest.skipUnless(machine.installed("magick") and machine.installed("pdftoppm"), "needs ImageMagick and pdftoppm")
+    def test_a_drawing_has_its_own_size(self):
+        """An SVG of 300 x 120 px is 225 x 90 points on the page, on Windows too, where it becomes a PNG."""
+        (self.vault / "plan.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="120"><rect width="300" height="120" fill="#2060c0"/></svg>', encoding="utf-8")
+        r, _ = self.pdf("x\n\n![[plan.svg]]")
+        self.assertEqual(r["warnings"], [])
+        self.assertAlmostEqual(self.blue(r) / (225 * 90), 1, delta=0.04)
+
     @unittest.skipUnless(machine.installed("magick") and machine.installed("pdftoppm"), "needs ImageMagick and pdftoppm")
     def test_a_transparent_picture_with_16_bits_has_no_holes(self):
         """The finished page is looked at: LaTeX says nothing when it breaks a picture. (A ball with soft edges: from a simple one ImageMagick
@@ -472,10 +487,7 @@ class ToPdf(Files):
         self.assertEqual((self.vault / "deep.png").read_bytes()[24:26], b"\x10\x06")
         r, _ = self.pdf("x\n\n![[deep.png|300]]")
         self.assertEqual(r["warnings"], [])
-        page = subprocess.run([machine.tool("pdftoppm"), "-r", "72", "-singlefile", r["pdf"], str(self.out / "page")], check=True) and (self.out / "page.ppm").read_bytes()
-        dots = page[len(page) % 3:]
-        blue = sum(dots[i + 2] > 150 and dots[i] < 90 for i in range(0, len(dots), 3))
-        self.assertAlmostEqual(blue / (3.1416 * (110 * 300 / 600 * 0.75) ** 2), 1, delta=0.15)      # the ball: 110 of 600 points, shown 300 px wide
+        self.assertAlmostEqual(self.blue(r) / (3.1416 * (110 * 300 / 600 * 0.75) ** 2), 1, delta=0.15)      # the ball: 110 of 600 points, shown 300 px wide
 
     def test_bad_formulas_become_code(self):
         r, text = self.pdf("ok $a$\n\nbad $\\nosuchcommand{x}$ here\n\n$$\n\\frac{a}{\\alsobad}\n$$\n\nend $\\input{x}$")

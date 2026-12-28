@@ -25,6 +25,7 @@ import sys
 import tempfile
 import unicodedata
 import urllib.parse
+import zlib
 from pathlib import Path
 
 import machine
@@ -924,8 +925,17 @@ def windows_sandbox(cmd, work, timeout):
 
 
 def svg_command(file, out, side=2400):
-    """ImageMagick draws an SVG itself on Windows, where rsvg-convert is not to be had."""
-    return ["magick", "-background", "none", "-density", "200", f"svg:{file}", "-strip", "-resize", f"{side}x{side}", "-depth", "8", f"png:{out}"]
+    """ImageMagick draws an SVG itself on Windows, where rsvg-convert is not to be had. It says "drawn <width>", with 200 dots for an inch."""
+    return ["magick", "-background", "none", "-density", "200", f"svg:{file}", "-strip", "-format", "drawn %w\n", "-write", "info:",
+            "-resize", f"{side}x{side}", "-define", "png:exclude-chunks=pHYs", "-depth", "8", f"png:{out}"]
+
+
+def real_size(png, inches):
+    """Write into a PNG how wide it is meant to be. LaTeX shows it in this size."""
+    data = png.read_bytes()
+    dots = round(int.from_bytes(data[16:20], "big") / inches / 0.0254).to_bytes(4, "big")          # for a metre
+    chunk = b"pHYs" + dots + dots + b"\x01"
+    png.write_bytes(data[:33] + (9).to_bytes(4, "big") + chunk + zlib.crc32(chunk).to_bytes(4, "big") + data[33:])
 
 
 def is_image(data):
@@ -1015,7 +1025,7 @@ class Pictures:
         else:
             cmd = ["magick", "picture.in[0]", "-auto-orient", "-strip", "-resize", "2400x3200>",
                    *(["-quality", "90"] if jpg else ["-depth", "8"]), out]
-        code, _ = sandbox(cmd, self.work)
+        code, said = sandbox(cmd, self.work)
         target = self.work / out
         holes = data.startswith(b"\x89PNG") and data[24:26] in (b"\x10\x04", b"\x10\x06")
         if code == 127 and data[:4] in (b"\x89PNG", b"\xff\xd8\xff\xe0") and not holes:
@@ -1024,6 +1034,8 @@ class Pictures:
         if not target.is_file() or not target.stat().st_size:
             return None
         self.names.add(name)
+        if svg and (drawn := re.search(r"^drawn (\d+)", said, re.M)):
+            real_size(target, int(drawn.group(1)) / 200)
         return {"file": out, "px": 0 if svg else pixels(target)}
 
     def emoji(self, ch):
