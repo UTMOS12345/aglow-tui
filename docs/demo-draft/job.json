@@ -1,0 +1,66 @@
+{
+ "id": "pendulum-lab-0b81f23e",
+ "title": "pendulum lab",
+ "created": "2026-12-28T18:57:58",
+ "status": "ready",
+ "sources": [
+  {
+   "name": "pendulum lab.txt",
+   "sha": "6d53e1df4c866888c2dcf1c9b5d52719e6f47b6deec800cbdd0d8d5acbc68aac",
+   "rel": "pendulum lab.txt"
+  }
+ ],
+ "shas": [
+  "6d53e1df4c866888c2dcf1c9b5d52719e6f47b6deec800cbdd0d8d5acbc68aac"
+ ],
+ "dropped": "pendulum lab.txt",
+ "done": [
+  "read",
+  "write",
+  "check",
+  "stage"
+ ],
+ "notes": [
+  {
+   "n": 1,
+   "title": "Pendulum lab - measuring g",
+   "file": "Pendulum lab - measuring g.md",
+   "target": "04_Sources",
+   "merge": false,
+   "status": "ready",
+   "type": "lab",
+   "added": 1,
+   "gaps": 0,
+   "checked": "7 claims: 3 checked, 0 disputed, 4 not settled",
+   "disputed": [],
+   "open": [
+    {
+     "id": "c1",
+     "quote": "Measure $L$ to the **middle** of the bob (first time measured to the top of the bob, 2 cm too short – did it again, to the middle).",
+     "claim": "Measuring the length of a pendulum to the top of the bob instead of the middle gives a length that is 2 cm too short.",
+     "type": "number",
+     "status": "unverified",
+     "method": "none",
+     "source": "",
+     "note": "not found in the books and not calculable",
+     "asked": false,
+     "kind": "step"
+    }
+   ],
+   "problems": [],
+   "warnings": [
+    "in your source, not in the note: 2/4.02"
+   ],
+   "overview": null
+  }
+ ],
+ "warnings": [],
+ "feedback": "",
+ "tries": 0,
+ "joins": null,
+ "updated": "2026-12-28T19:01:09",
+ "error": null,
+ "pid": null,
+ "stage": null,
+ "pending": 0
+}

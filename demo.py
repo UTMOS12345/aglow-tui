@@ -7,6 +7,8 @@ Your own files are not read or changed. The folder is deleted when you quit.
 import json
 import os
 import runpy
+import shutil
+import subprocess
 import sys
 import tempfile
 from datetime import date, timedelta
@@ -76,7 +78,7 @@ def build(home, today=None):
     write("telescope/Mirror.md", "# Mirror\n\nA parabolic mirror brings parallel light to one point: the focus.\n")
     settings = home / ".config/aglow-tui"
     (settings / "plugins/telescope").mkdir(parents=True, exist_ok=True)
-    (settings / "config.toml").write_text('[home]\ngoal = "Science fair"\n\n[plugins]\non = ["ib", "telescope"]\n', encoding="utf-8")
+    (settings / "config.toml").write_text('[home]\ngoal = "Science fair"\n\n[plugins]\non = ["ib", "convert", "telescope"]\n', encoding="utf-8")
     (settings / "plugins/telescope/plugin.toml").write_text(
         'title = "Telescope"\nabout = "notes of the astronomy club"\napi = 1\n\n[vault]\nfolder = "~/aglow-notes/telescope"\n', encoding="utf-8")
     (home / "tui.json").write_text(json.dumps({"dashboard": {"split": "columns", "groups": [
@@ -85,15 +87,81 @@ def build(home, today=None):
     return home
 
 
+CARDS = [
+    ("Physics", "Why do you time ten swings of a pendulum and not one?", "My reaction time is the same, but now it is spread over ten swings.", [(-19, 3), (-17, 3), (-10, 3)]),
+    ("Physics", "The bob gets twice as heavy. What happens to the period, and why?", "Nothing. The force doubles and the mass doubles, so the acceleration stays the same.", [(-15, 2), (-13, 1), (-12, 3), (-7, 3)]),
+    ("Electronics", "Why does a shift register need a clock?", "All bits must move at the same moment, or one bit could run through several places at once.", [(-14, 3), (-11, 3), (-3, 4)]),
+    ("Electronics", "What must both sides of a UART know before the first byte?", "The baud rate. There is no clock wire, so the receiver counts the time itself.", [(-9, 3), (-7, 3), (-1, 3)]),
+    ("Electronics", "Why can a servo hold more weight close to its axis?", "The torque is force times distance: half the distance, twice the force.", [(-4, 2), (-2, 3)]),
+    ("History", "Why did canals lose against railways so quickly?", "Trains were faster, ran in winter and could go uphill without locks.", [(-5, 3), (-3, 2)]),
+    ("Physics", "Why is the graph of T² against L a straight line, but T against L is not?", "", []),
+]
+WORK = [  # (days ago, block, area, from, until, result, did, next)
+    (5, "Main", "Main", "08:05", "10:50", "done", "Read about shift registers, drew one with four flip-flops", ""),
+    (5, "Skills", "Engineering", "12:10", "13:55", "done", "Ten solder joints, eight are good", ""),
+    (4, "Main", "Main", "08:00", "10:40", "part", "The counter works, its test does not", "Look at the reset line first"),
+    (4, "Study", "Physics", "19:30", "20:20", "done", "Pendulum: measured T for five lengths", ""),
+    (3, "Main", "Main", "08:15", "11:00", "done", "Found it: the reset was active low", ""),
+    (3, "Skills", "Engineering", "12:00", "14:00", "done", "Base plate drawn", ""),
+    (2, "Main", "Main", "09:00", "10:30", "part", "Half of the UART sender", "The stop bit"),
+    (1, "Main", "Main", "08:00", "11:05", "done", "UART sender sends a whole byte", ""),
+    (1, "Skills", "Engineering", "12:05", "13:50", "done", "Base plate printed, one hole is too small", "Drill it to 4 mm"),
+    (0, "Main", "Main", "08:05", "10:55", "done", "Read the data sheet, chose a baud rate of 9600", "Write the test for the sender"),
+]
+
+
+def fill(today=None):
+    """Cards with a history and a work log. It uses the program's own functions, so HOME must already be the demo."""
+    import memory
+    import work
+    today = today or date.today()
+    cfg = memory.aglow.load_config()
+    for topic, question, answer, reviews in CARDS:
+        card = memory.add(cfg, topic, question, answer)
+        for ago, grade in reviews:
+            memory.write_log(cfg, {"id": card.id, "day": (today + timedelta(days=ago)).isoformat(), "g": grade, "s": 25})
+    memory.add(cfg, "Physics", "PR 3 – Block on a moving wedge", kind="problem")
+    for ago, label, area, start, end, result, did, after in WORK:
+        d = today - timedelta(days=ago)
+        at = {k: f"{d.isoformat()}T{v}:00" for k, v in (("at", start), ("until", end))}
+        plan = {"Main": ["08:00", "11:00"], "Skills": ["12:00", "14:00"], "Study": ["19:30", "20:15"]}[label]
+        work.write(cfg, d, do="finish", of="", label=label, k=1, area=area, plan=plan, result=result, did=did, stuck="", next=after, **at)
+    work.must(cfg, today, "Send one byte over the wire")
+
+    # a draft of the note converter: the local model really made it from the rough text beside it
+    import place
+    draft = SYSTEM.parent / "docs/demo-draft"
+    job = json.loads((draft / "job.json").read_text(encoding="utf-8"))
+    jobs, staging = place.STATE / "convert/jobs" / job["id"], cfg["paths"]["vault"] / "00_Inbox/converted" / job["id"]
+    for folder, files in ((jobs, ["job.json"]), (jobs / "src", ["pendulum lab.txt"]), (staging, [job["notes"][0]["file"]])):
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in files:
+            shutil.copy(draft / name, folder / name)
+
+
+def own_model():
+    """Your local model, if there is one: then the chat works in the demo, too. Asked before the demo is the home folder."""
+    r = subprocess.run([sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {str(SYSTEM)!r}); import qwen; print(qwen.MODEL)"], capture_output=True, text=True)
+    return r.stdout.strip()
+
+
+def enter(home, model=""):
+    """Make the demo the home folder of this program."""
+    if model and Path(model).exists():
+        with open(home / ".config/aglow-tui/config.toml", "a", encoding="utf-8") as f:
+            f.write(f"\n[qwen]\nmodel = {json.dumps(model)}\n")
+    os.environ["HOME"] = str(home)              # every path in Aglow starts at the home folder
+    for name in ("AGLOW_HOME", "AGLOW_CONFIG", "AGLOW_STATE", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+        os.environ.pop(name, None)              # nothing may point to your real files
+    os.environ["AGLOW_TUI_CONFIG"] = str(home / "tui.json")
+    os.chdir(home)
+    sys.path.insert(0, str(SYSTEM))
+    fill()
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="aglow-demo-") as tmp:
-        home = build(Path(tmp))
-        os.environ["HOME"] = str(home)          # every path in Aglow starts at the home folder
-        for name in ("AGLOW_HOME", "AGLOW_CONFIG", "AGLOW_STATE", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
-            os.environ.pop(name, None)          # nothing may point to your real files
-        os.environ["AGLOW_TUI_CONFIG"] = str(home / "tui.json")
-        os.chdir(home)
-        sys.path.insert(0, str(SYSTEM))
+        enter(build(Path(tmp)), own_model())
         sys.argv = [str(SYSTEM / "tui.py")]
         runpy.run_path(sys.argv[0], run_name="__main__")
 

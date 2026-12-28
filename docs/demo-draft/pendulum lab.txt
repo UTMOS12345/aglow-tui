@@ -1,0 +1,10 @@
+pendulum lab thurs
+want g from the swings
+L (cm)              20   40   60   80   100
+time for 10 swings  9.0  12.6 15.6 18.0 20.0
+T = time/10
+plot T^2 against L -> straight line!  slope = 4pi^2/g
+slope i got 4.02 s^2/m   so g = 4pi^2/4.02 = 9.82
+why 10 swings and not 1 -> my reaction time counts only 1/10
+first time i measured L to the top of the bob, 2 cm too short!! did it again, to the middle
+todo: what happens with big angles??
