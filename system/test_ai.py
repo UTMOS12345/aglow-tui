@@ -32,6 +32,9 @@ class AiTest(unittest.TestCase):
         found = ai.models()
         self.assertEqual([f.name for f in found], ["Big-00001-of-00002.gguf", "Small-Q4.gguf"])
         self.assertEqual([round(ai.size(f) * 1e9) for f in found], [6, 3])
+        for size, text in ((0.491, "0.5 GB"), (3.0, "3.0 GB"), (32.04, "32 GB")):
+            with mock.patch.object(ai, "size", lambda f: size):
+                self.assertEqual(ai.gb(found[0]), text)
 
     def test_take_one_from_the_list(self):
         (self.root / "conf").mkdir()

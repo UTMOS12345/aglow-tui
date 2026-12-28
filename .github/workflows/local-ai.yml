@@ -38,8 +38,8 @@ jobs:
           if (-not (Get-Process llama-server -ErrorAction SilentlyContinue)) { echo "the server is gone"; exit 1 }
           system\bin\qwen ask "What is 2 + 2? Answer with one number."
           if ($LASTEXITCODE) { exit 1 }
-          system\bin\j "the secret word of the club is flamingo"
-          system\bin\aglow ask "What is the secret word of the club?"
+          system\bin\j "the robot club meets on Friday in room 12"
+          system\bin\aglow ask "When does the robot club meet?"
           if ($LASTEXITCODE) { exit 1 }
           system\bin\qwen stop
           Start-Sleep 2

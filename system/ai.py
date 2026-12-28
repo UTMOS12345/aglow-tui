@@ -47,6 +47,12 @@ def size(model):
     return sum(p.stat().st_size for p in parts) / 1e9
 
 
+def gb(model):
+    """"0.5 GB", "32 GB"."""
+    n = size(model)
+    return f"{n:.1f} GB" if n < 9.5 else f"{n:.0f} GB"
+
+
 def models():
     """The chat models on this computer, [path]. Private folders are not looked at."""
     found = {}
@@ -73,11 +79,11 @@ def look():
     program, there, found, own = machine.installed("llama-server"), qwen.MODEL.exists(), models(), ollama()
     out = ["Chat, workers, night:"]
     out.append("  ✓ llama-server is there" if program else "  ! llama-server is missing. Get it: "
-               + ("winget install llama.cpp" if machine.WINDOWS else "brew install llama.cpp" if machine.MAC else "llama.cpp in your package manager, or https://github.com/ggml-org/llama.cpp/blob/master/docs/install.md"))
-    out.append(f"  ✓ model {place.nice(qwen.MODEL)} ({size(qwen.MODEL):.0f} GB)" if there else "  ! no model is chosen yet")
+               + ("winget install llama.cpp   (then open a new terminal)" if machine.WINDOWS else "brew install llama.cpp" if machine.MAC else "llama.cpp in your package manager, or https://github.com/ggml-org/llama.cpp/blob/master/docs/install.md"))
+    out.append(f"  ✓ model {place.nice(qwen.MODEL)} ({gb(qwen.MODEL)})" if there else "  ! no model is chosen yet")
     if found:
         out.append("  models on this computer (aglow ai use NUMBER):")
-        out += [f"  {'*' if f.resolve() == qwen.MODEL.resolve() else ' '} {i}  {place.nice(f)}  {size(f):.0f} GB" for i, f in enumerate(found, 1)]
+        out += [f"  {'*' if f.resolve() == qwen.MODEL.resolve() else ' '} {i}  {place.nice(f)}  {gb(f)}" for i, f in enumerate(found, 1)]
     elif not there:
         memory = machine.memory()
         out.append(f"  Download a model into {place.nice(place.HOME / 'models')} (this computer has {memory:.0f} GB of memory), then: aglow ai use 1")
@@ -111,7 +117,7 @@ def use(what):
         raise ValueError(f"{model.name} is not a chat model, or not its first part")
     f, own = place.settings_file(), place.own_settings().get("qwen", {})
     text = place.with_value(aglow.read(f) or "", "qwen", "model", plugins.text(place.nice(model)))
-    said = [f"Aglow takes {place.nice(model)} now ({size(model):.0f} GB)."]
+    said = [f"Aglow takes {place.nice(model)} now ({gb(model)})."]
     if own.get("options", FITS) == FITS:
         text = place.with_value(text, "qwen", "options", "[" + ", ".join(map(plugins.text, FITS)) + "]")
     else:

@@ -85,7 +85,9 @@ Everything without AI works from the start. For the chat, the workers, the night
 | Program | For | Windows | Linux |
 |---|---|---|---|
 | `llama-server` (llama.cpp) | chat, workers, night shift | `winget install llama.cpp` | your package manager, or [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/docs/install.md) |
-| Ollama | search by meaning | `winget install Ollama.Ollama` | [ollama.com](https://ollama.com) |
+| Ollama (2 GB), then `ollama pull nomic-embed-text` | search by meaning | `winget install Ollama.Ollama` | [ollama.com](https://ollama.com) |
+
+On Windows, open a new terminal after the installation.
 
 ```sh
 aglow ai            # what is there, what is missing, and which model fits this computer
@@ -105,7 +107,7 @@ Aglow downloads nothing by itself: `aglow ai` shows where to get a model (from 3
 | Note converter (`convert`) | yes | no |
 | Reminder for cards | systemd timer | Task Scheduler |
 
-Windows is new. So far the tests ran only in an imitation of Windows on Linux, not on a real one: if something breaks, please open an issue with what `aglow doctor` says. macOS and WSL are not tested at all.
+Every change is tested on a clean Linux and a clean Windows on GitHub: all tests, the dashboard in a real terminal, and on Windows also the installation of both AI programs and a first answer. These computers have no graphics card. macOS and WSL are not tested. If something breaks, please open an issue with what `aglow doctor` says.
 
 ## The core and its plugins
 
