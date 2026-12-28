@@ -18,6 +18,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import machine
+
 from . import conv_book
 from . import conv_common as cc
 
@@ -99,7 +101,7 @@ def put(path, text, folder):
         p.unlink()
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
+    machine.replace(tmp, path)
 
 
 # ---------- new pages for a filed notebook ----------

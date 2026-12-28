@@ -9,16 +9,16 @@ The pipeline (see docs/note-converter-spec.md):
   conv_export.py  .md -> .tex -> .pdf
 """
 
-import fcntl
 import json
 import re
-import shutil
 import subprocess
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import aglow
+import claude
+import machine
 import plugins
 import qwen
 
@@ -32,7 +32,7 @@ ATTACH = VAULT / "99_System" / "Attachments"
 ORIGINALS = ATTACH / "originals"
 PUBLIC_VAULT = aglow.place.DATA / "public-vault"   # optional: a vault you publish
 STATE = qwen.STATE / "convert"          # jobs, budget, book index (outside the vault and git)
-VENV_PY = aglow.ROOT.parent / ".venv" / "bin" / "python"   # has sympy
+VENV_PY = aglow.ROOT.parent / ".venv" / ("Scripts/python.exe" if machine.WINDOWS else "bin/python")   # has sympy
 
 
 class Refused(Exception):
@@ -58,7 +58,7 @@ def write_json(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
+    machine.replace(tmp, path)
 
 
 def read_json(path, default=None):
@@ -90,8 +90,7 @@ def budget_left(kind):
 def budget_take(kind, n=1):
     """Reserve n units ('claude_pages' or 'web_checks'). False if tonight's cap would be passed."""
     STATE.mkdir(parents=True, exist_ok=True)
-    with open(STATE / "budget.lock", "w", encoding="utf-8") as lock:   # the night shift and a run by hand can overlap
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with machine.locked(STATE / "budget.lock"):   # the night shift and a run by hand can overlap
         if n > budget_left(kind):
             return False
         data = read_json(STATE / "budget.json", {}) or {}
@@ -104,7 +103,7 @@ def budget_take(kind, n=1):
 # ---------- Claude, isolated ----------
 
 def claude_available():
-    return shutil.which("claude") is not None
+    return claude.available()
 
 
 def claude_command(tools, model=""):
@@ -128,7 +127,7 @@ def ask_claude(prompt, folder=None, tools=(), model="", timeout=600):
     with tempfile.TemporaryDirectory(prefix="aglow-claude-") as empty:
         cwd = guard(folder) if folder else Path(empty)
         try:
-            r = subprocess.run(claude_command(list(tools), model), input=prompt, cwd=str(cwd),
+            r = subprocess.run([machine.tool("claude"), *claude_command(list(tools), model)[1:]], input=prompt, cwd=str(cwd),
                                capture_output=True, text=True, timeout=timeout, encoding="utf-8")
         except subprocess.TimeoutExpired:
             return {"text": "", "error": f"Claude timed out after {timeout}s", "cost": 0.0}

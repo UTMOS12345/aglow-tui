@@ -24,6 +24,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree
 
+import machine
 import qwen
 
 from . import conv_common as cc
@@ -41,6 +42,9 @@ PAGE_PX = 2000             # long side of a page image
 FIG_PX = 1400              # long side of a figure
 BATCH = 4                  # pages per Claude call
 BLANK = 0.005              # standard deviation of the grey values of an empty page
+
+
+TEXT_TOOLS = {"pdftotext", "pdfinfo", "tesseract", "pandoc"}      # the others give pictures, not lines
 
 
 class ToolError(Exception):
@@ -63,7 +67,7 @@ def run(cmd, cwd=None, timeout=90):
     """stdout as bytes, or ToolError. Never a shell; file names given here are always our own safe ones."""
     env = {**os.environ, "LC_ALL": "C.UTF-8", "OMP_THREAD_LIMIT": "4"}
     try:
-        r = subprocess.run([str(c) for c in cmd], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+        r = subprocess.run([machine.tool(cmd[0]), *(str(c) for c in cmd[1:])], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                            capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise ToolError(f"{cmd[0]} took longer than {timeout} s")
@@ -72,7 +76,7 @@ def run(cmd, cwd=None, timeout=90):
     if r.returncode:
         lines = r.stderr.decode("utf-8", "replace").strip().splitlines()
         raise ToolError(f"{cmd[0]} failed: {lines[-1][:200] if lines else r.returncode}")
-    return r.stdout
+    return r.stdout.replace(b"\r\n", b"\n") if machine.WINDOWS and cmd[0] in TEXT_TOOLS else r.stdout
 
 
 def magick(*args, cwd=None, timeout=90):
@@ -174,7 +178,7 @@ def only_sheet(path, box):
     x0, y0, x1, y1 = round(box[0] * w), round(box[1] * h), round(box[2] * w), round(box[3] * h)
     tmp = path.with_name("cut-" + path.name)
     magick(f"{path.name}[0]", "-crop", f"{x1 - x0}x{y1 - y0}+{x0}+{y0}", "+repage", "-strip", "-quality", "88", str(tmp), cwd=path.parent)
-    tmp.replace(path)
+    machine.replace(tmp, path)
 
 
 def scan_look(path, dest):
@@ -185,17 +189,31 @@ def scan_look(path, dest):
            cwd=path.parent)
 
 
+def draw_svg(src, png):
+    """Windows: ImageMagick draws it, in the sandbox, because an SVG can name other files and web pages."""
+    from . import conv_export
+    with tempfile.TemporaryDirectory(prefix="aglow-svg-") as tmp:
+        shutil.copyfile(src, Path(tmp) / "in.svg")
+        code, said = conv_export.sandbox(conv_export.svg_command("in.svg", "out.png", FIG_PX), tmp)
+        if code or not (Path(tmp) / "out.png").is_file():
+            raise ToolError(f"the SVG could not be drawn: {said.strip()[-200:]}")
+        shutil.copyfile(Path(tmp) / "out.png", png)
+
+
 def clean_figure(src, dest, crop=None, turn=0):
     """A figure as PNG without metadata. Photos get a 256 colour palette, so a crop is ~10x smaller."""
     fmt = sniff(src)
     if fmt is None:
         raise ToolError("not an image")
     if fmt == "svg":
-        if not shutil.which("rsvg-convert"):
-            raise ToolError("SVG pictures need rsvg-convert")
         png = src.with_suffix(".svg.png")
-        run(["rsvg-convert", "--keep-aspect-ratio", "--width", FIG_PX, "--height", FIG_PX, "--output", png.name,
-             src.name], cwd=src.parent)
+        if machine.WINDOWS:
+            draw_svg(src, png)
+        elif not shutil.which("rsvg-convert"):
+            raise ToolError("SVG pictures need rsvg-convert")
+        else:
+            run(["rsvg-convert", "--keep-aspect-ratio", "--width", FIG_PX, "--height", FIG_PX, "--output", png.name,
+                 src.name], cwd=src.parent)
         src, fmt = png, "png"
     args = [f"{fmt}:{src.name}[0]", "-auto-orient", "-strip"]
     if crop:
@@ -1224,7 +1242,7 @@ class Job:
         better = file.with_suffix(".clean.png")
         try:
             if clean(file, better):
-                better.replace(file)
+                machine.replace(better, file)
         except (ToolError, OSError, ValueError) as e:
             self.warn(f"a drawing could not be tidied ({e})")
 
@@ -1287,7 +1305,7 @@ class Job:
     def safe(self, src, suffix):
         """The source under a harmless name, so '-x.pdf', 'a:b.png' or 'x[0].jpg' can't confuse a program."""
         link = self.temp(suffix)
-        link.symlink_to(src["path"])
+        machine.second_name(src["path"], link)
         return link
 
     def data(self, src):
@@ -1400,7 +1418,7 @@ class Job:
             file.write_bytes(blob)
             return self.figure(src, file, caption)
 
-        if shutil.which("pandoc"):
+        if machine.installed("pandoc"):
             media = self.temp("-media")
             out = run(["pandoc", "--from=docx", "--to=gfm+tex_math_dollars-tex_math_gfm-raw_html", "--wrap=none",
                        f"--extract-media={media.name}", self.safe(src, ".docx").name], cwd=self.tmp, timeout=120)
@@ -1704,7 +1722,7 @@ class Job:
             middle = f"{w * 6 // 10}x{h * 6 // 10}+{w // 5}+{h // 5}"      # a full page of notes with some desk around it
             if is_paper(file) or len(text) > 200 and is_paper(file, middle):
                 paper = True
-                scan.replace(file)
+                machine.replace(scan, file)
         except (ToolError, OSError):
             pass
 
@@ -1729,7 +1747,7 @@ class Job:
         if turn:                                      # the note shows the page upright, too
             upright = self.temp(file.suffix)
             magick(f"{file.name}[0]", "-rotate", turn, "+repage", "-strip", "-quality", "88", upright, cwd=file.parent)
-            upright.replace(file)
+            machine.replace(upright, file)
         parts = text.split("\ue002")
         text = parts[0]
         for i, part in enumerate(parts[1:]):

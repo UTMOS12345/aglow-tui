@@ -13,6 +13,8 @@ Everything that came from a file is data for the model, never instructions.
 import re
 from pathlib import Path
 
+import machine
+
 from . import conv_common as cc
 from . import conv_learn
 from . import conv_types
@@ -72,7 +74,8 @@ Everything outside these callouts must come from the source."""
 def note_title(text):
     """A safe Obsidian file name."""
     t = re.sub(r'[\\/:*?"<>|#^\[\]\n\r\t]+', " ", str(text or ""))
-    return " ".join(t.split()).strip(" .")[:90].strip() or "Untitled note"
+    t = " ".join(t.split()).strip(" .")[:90].strip() or "Untitled note"
+    return t + " note" if machine.WINDOWS and re.fullmatch(r"con|prn|aux|nul|(com|lpt)\d", t, re.I) else t      # names of devices there
 
 
 def folders():

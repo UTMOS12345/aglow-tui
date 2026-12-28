@@ -11,7 +11,6 @@ import ast
 import importlib.util
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,6 +21,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 SYSTEM = Path(__file__).resolve().parent / "system"
+sys.path.insert(0, str(SYSTEM))
+import machine  # noqa: E402
+
 PIECE = 14_000          # a bigger file is tested in several parts at the same time (bytes for one part)
 
 
@@ -40,10 +42,11 @@ def part(file, i, n):
 
 def cannot_run(plugin):
     """Why the tests of this plugin can't run here: another system, or something it needs is not there."""
-    needs, system = tomllib.loads((plugin / "plugin.toml").read_text(encoding="utf-8")).get("needs", {}), {"win32": "windows", "darwin": "mac"}.get(sys.platform, "linux")
-    if system not in needs.get("systems", [system]):
+    needs = tomllib.loads((plugin / "plugin.toml").read_text(encoding="utf-8")).get("needs", {})
+    needs = {**needs, **needs.get(machine.SYSTEM, {})}
+    if machine.SYSTEM not in needs.get("systems", [machine.SYSTEM]):
         return "it does not work on this system"
-    gone = [p for p in needs.get("programs", []) if not shutil.which(p)] + [p for p in needs.get("packages", []) if not importlib.util.find_spec(p)]
+    gone = [p for p in needs.get("programs", []) if not machine.installed(p)] + [p for p in needs.get("packages", []) if not importlib.util.find_spec(p)]
     return "missing " + ", ".join(gone) if gone else ""
 
 

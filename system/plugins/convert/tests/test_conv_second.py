@@ -6,6 +6,8 @@ from pathlib import Path
 
 from pack import PACK
 
+import machine
+
 from aglow_plugin_convert import conv_second as cs
 
 NOTE = r"""**Problem.** A rope of $L = 50\,\mathrm{m}$ with $\mu = 0.6$ and $(1+x)^a \approx 1 + ax$.
@@ -47,7 +49,7 @@ class SecondTest(unittest.TestCase):
     def test_the_reader_does_not_see_our_reading(self):
         with tempfile.TemporaryDirectory() as tmp:
             for i in range(3):
-                subprocess.run(["magick", "-size", "300x400", "xc:white", f"{tmp}/p{i}.jpg"], check=True)
+                subprocess.run([machine.tool("magick"), "-size", "300x400", "xc:white", f"{tmp}/p{i}.jpg"], check=True)
             seen, paid = [], []
             def ask(prompt, folder, tools):
                 seen.append((prompt, sorted(p.name for p in Path(folder).iterdir()), tools))

@@ -166,5 +166,5 @@ def make(kind, name, chat=None, pdf=True):
         from . import conv_export
         r = conv_export.export(dest, out, assets=(cc.ATTACH,))
         extra = " and a PDF" if r["pdf"] else ""
-    return f"{len(lines)} lines in {dest.relative_to(cc.VAULT) if cc.VAULT in dest.parents else dest}{extra}" + (
+    return f"{len(lines)} lines in {dest.relative_to(cc.VAULT).as_posix() if cc.VAULT in dest.parents else dest}{extra}" + (
         f" ({bad} more were thrown away: not found in the note)" if bad else "")

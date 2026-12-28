@@ -1,6 +1,5 @@
 """The converter's screen: drafts that wait for an OK."""
 
-import subprocess
 from pathlib import Path
 
 from rich.markdown import Markdown as RichMarkdown
@@ -10,6 +9,7 @@ from textual.binding import Binding
 from textual.widgets import DataTable, Static
 
 import aglow
+import machine
 from plate import FormScreen, Plate, TextScreen, mono
 
 from . import conv_output, convert
@@ -105,8 +105,8 @@ class ConvertPlate(Plate):
             self.app.push_screen(TextScreen(p.stem, RichMarkdown(convert.preview(p.read_text(encoding="utf-8")))))
 
     def open(self, target) -> None:
-        subprocess.Popen(["xdg-open", str(target)], start_new_session=True,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if not machine.open_target(target):
+            self.app.notify("this computer has no program to open it", severity="warning")
 
     def action_obsidian(self) -> None:
         from urllib.parse import quote

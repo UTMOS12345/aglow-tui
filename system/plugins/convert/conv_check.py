@@ -16,7 +16,6 @@ The author's words are never changed; marks are only inserted (see mark() and st
 import argparse
 import ast
 import difflib
-import fcntl
 import hashlib
 import json
 import math
@@ -38,6 +37,7 @@ from plaintext import FUNCS, GREEK, plain
 from . import conv_common as cc
 from . import conv_steps
 import embed
+import machine
 import qwen
 import worker
 import search
@@ -49,6 +49,7 @@ CHUNK_CHARS = 1500        # a book page is indexed in pieces of about this size
 WEB_BATCH = 10            # claims in one Claude call
 SCRIPT_SECONDS = 20
 SCRIPT_MB = 1500          # address space for a maths script
+SCRIPT_BYTES = 2_000_000  # so much it may write
 OCR_JOBS = 4
 
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")    # PDF text has them where a root sign was
@@ -167,10 +168,10 @@ def split_page(text, size=CHUNK_CHARS):
 
 
 def pdf_texts(path):
-    r = subprocess.run(["pdftotext", "-enc", "UTF-8", str(path), "-"], capture_output=True, timeout=300)
+    r = subprocess.run([machine.tool("pdftotext"), "-enc", "UTF-8", str(path), "-"], capture_output=True, timeout=300)
     if r.returncode:
         raise OSError(r.stderr.decode(errors="replace").strip()[-200:] or "pdftotext failed")
-    pages = r.stdout.decode("utf-8", errors="replace").split("\f")
+    pages = r.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n").split("\f")
     return pages[:-1] if pages and not pages[-1].strip() else pages
 
 
@@ -282,46 +283,45 @@ def store_book(db, path, st, name, texts, ocr, cgs):
 def ocr_page(path, page, out):
     """One scanned page -> text file (written atomically, so a stopped run can continue)."""
     with tempfile.TemporaryDirectory(prefix="aglow-ocr-") as tmp:
-        subprocess.run(["pdftoppm", "-f", str(page), "-l", str(page), "-r", "200", "-gray", "-png", "-singlefile",
+        subprocess.run([machine.tool("pdftoppm"), "-f", str(page), "-l", str(page), "-r", "200", "-gray", "-png", "-singlefile",
                         str(path), f"{tmp}/p"], check=True, capture_output=True, timeout=120)
-        r = subprocess.run(["tesseract", f"{tmp}/p.png", "-", "-l", "eng"], check=True, capture_output=True,
+        r = subprocess.run([machine.tool("tesseract"), f"{tmp}/p.png", "-", "-l", "eng"], check=True, capture_output=True,
                            timeout=300, env={**os.environ, "OMP_THREAD_LIMIT": "1"})
     part = out.with_suffix(".part")
     part.write_bytes(r.stdout)
-    part.replace(out)
+    machine.replace(part, out)
 
 
 def ocr_books(folder=None, log=print, jobs=OCR_JOBS):
     """Read the scanned books with tesseract; pages already read are skipped. Returns pages read now."""
     BOOKS.mkdir(parents=True, exist_ok=True)
     total = 0
-    with open(BOOKS / "ocr.lock", "w", encoding="utf-8") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            log("OCR is already running")
-            return 0
-        for path in book_files(folder):
-            texts = pdf_texts(path)
-            if not is_scan(texts):
-                continue
-            folder_out = ocr_dir(path)
-            folder_out.mkdir(parents=True, exist_ok=True)
-            todo = [i for i in range(1, len(texts) + 1) if not (folder_out / f"{i:04}.txt").exists()]
-            log(f"{book_name(path.name)}: {len(todo)} of {len(texts)} pages to read")
+    try:
+        with machine.locked(BOOKS / "ocr.lock", wait=False):
+            for path in book_files(folder):
+                texts = pdf_texts(path)
+                if not is_scan(texts):
+                    continue
+                folder_out = ocr_dir(path)
+                folder_out.mkdir(parents=True, exist_ok=True)
+                todo = [i for i in range(1, len(texts) + 1) if not (folder_out / f"{i:04}.txt").exists()]
+                log(f"{book_name(path.name)}: {len(todo)} of {len(texts)} pages to read")
 
-            def one(i):
-                try:
-                    ocr_page(path, i, folder_out / f"{i:04}.txt")
-                    return True
-                except (OSError, subprocess.SubprocessError) as e:
-                    log(f"page {i}: {e}")
-                    return False
-            with ThreadPoolExecutor(jobs) as pool:
-                for n, ok in enumerate(pool.map(one, todo), 1):
-                    total += ok
-                    if n % 50 == 0 or n == len(todo):
-                        log(f"  {n}/{len(todo)}")
+                def one(i):
+                    try:
+                        ocr_page(path, i, folder_out / f"{i:04}.txt")
+                        return True
+                    except (OSError, subprocess.SubprocessError) as e:
+                        log(f"page {i}: {e}")
+                        return False
+                with ThreadPoolExecutor(jobs) as pool:
+                    for n, ok in enumerate(pool.map(one, todo), 1):
+                        total += ok
+                        if n % 50 == 0 or n == len(todo):
+                            log(f"  {n}/{len(todo)}")
+    except machine.Busy:
+        log("OCR is already running")
+        return 0
     build_books(folder, log)
     return total
 
@@ -1460,13 +1460,17 @@ def report(claimed, computed, what="number"):
     print("RESULT", out["verdict"], " ".join(f"{what}: {out['why']}".split())[:300])
 '''
 
-RUNNER = f'''import ast, builtins, resource, sys
-resource.setrlimit(resource.RLIMIT_AS, ({SCRIPT_MB} * 1024 * 1024,) * 2)
-resource.setrlimit(resource.RLIMIT_FSIZE, (2_000_000,) * 2)
-resource.setrlimit(resource.RLIMIT_CPU, ({SCRIPT_SECONDS},) * 2)
-resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-sys.path.insert(0, "/work")
-with open("/work/script.py", encoding="utf-8") as f:
+RUNNER = f'''import ast, builtins, os, sys
+if os.name == "nt":                         # the box of Windows has these limits itself, and starts Python without the packages
+    sys.path.append(os.environ["AGLOW_PACKAGES"])
+else:
+    import resource
+    resource.setrlimit(resource.RLIMIT_AS, ({SCRIPT_MB} * 1024 * 1024,) * 2)
+    resource.setrlimit(resource.RLIMIT_FSIZE, ({SCRIPT_BYTES},) * 2)
+    resource.setrlimit(resource.RLIMIT_CPU, ({SCRIPT_SECONDS},) * 2)
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+sys.path.insert(0, os.getcwd())
+with open("script.py", encoding="utf-8") as f:
     code = f.read()
 space = {{"__name__": "__main__"}}
 names = [n for n in ast.walk(ast.parse(code)) if isinstance(n, ast.Name)]
@@ -1512,9 +1516,28 @@ def sandbox_cmd(work, cache_writable=False):
                   *([] if cache_writable else ["-B"]), "/work/runner.py"]
 
 
+def in_the_box(work, so, se, timeout):
+    """Run work/runner.py in the sandbox of this system. Its exit code, or -1 when the time is up."""
+    try:
+        if not machine.WINDOWS:
+            return subprocess.run(sandbox_cmd(work), stdin=subprocess.DEVNULL, stdout=so, stderr=se, timeout=timeout).returncode
+        import winbox
+        python, packages = winbox.allow_python(cc.VENV_PY)
+        return winbox.run([python, "-I", "-S", "-B", "-X", "utf8", "runner.py"], work, stdout=so, stderr=se, seconds=timeout, memory=SCRIPT_MB,
+                          disk=SCRIPT_BYTES, cpu=SCRIPT_SECONDS, env={"AGLOW_PACKAGES": str(packages)})
+    except subprocess.TimeoutExpired:
+        return -1
+
+
 def warm_cache():
     """Compile sympy once into PYCACHE, with a script of our own (model scripts only get to read it)."""
     if (PYCACHE / "ready").exists():
+        return
+    if machine.WINDOWS:                                          # there the box may read the packages in their own folder: compile them there
+        packages = cc.VENV_PY.parent.parent / "Lib" / "site-packages"
+        subprocess.run([str(cc.VENV_PY), "-I", "-m", "compileall", "-q", str(packages / "sympy"), str(packages / "mpmath")], capture_output=True, timeout=600)
+        PYCACHE.mkdir(parents=True, exist_ok=True)
+        (PYCACHE / "ready").touch()
         return
     PYCACHE.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="aglow-maths-") as work:
@@ -1535,17 +1558,13 @@ def run_script(code, given=None, timeout=SCRIPT_SECONDS):
         (work / "given.py").write_text(GIVEN, encoding="utf-8")
         (work / "runner.py").write_text(RUNNER, encoding="utf-8")
         (work / "given.json").write_text(json.dumps({"numbers": [], "sides": [], "turned": [], "rough": [], **(given or {})}), encoding="utf-8")
-        # output goes to files (limited by RLIMIT_FSIZE), so an endless print can't fill our memory
+        # output goes to files (limited by SCRIPT_BYTES), so an endless print can't fill our memory
         with open(f"{tmp}/stdout", "wb") as so, open(f"{tmp}/stderr", "wb") as se:
-            try:
-                rc = subprocess.run(sandbox_cmd(work), stdin=subprocess.DEVNULL, stdout=so, stderr=se,
-                                    timeout=timeout).returncode
-            except subprocess.TimeoutExpired:
-                rc = -1
+            rc = in_the_box(work, so, se, timeout)
 
         def head(name):
             with open(f"{tmp}/{name}", "rb") as f:
-                return f.read(20_000).decode("utf-8", errors="replace")
+                return f.read(20_000).decode("utf-8", errors="replace").replace("\r\n", "\n")
         out = cc.read_json(work / "out.json", {}) if not (work / "out.json").is_symlink() else {}
         return {"code": rc, "stdout": head("stdout"), "stderr": head("stderr") or ("timeout" if rc == -1 else ""),
                 "out": out if isinstance(out, dict) else {}}

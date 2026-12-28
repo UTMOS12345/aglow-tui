@@ -37,7 +37,7 @@ class DemoTest(unittest.TestCase):
             model.touch()
             r = subprocess.run([sys.executable, "-c", LOOK, str(ROOT), str(home), str(model)], capture_output=True, text=True, timeout=60, encoding="utf-8")
             self.assertEqual(r.returncode, 0, r.stderr[-1500:])
-            here = ["convert"] if sys.platform == "linux" else []         # the converter runs only there
+            here = ["convert"] if sys.platform != "darwin" else []         # the converter has no sandbox there
             x = json.loads(r.stdout.splitlines()[-1])
             self.assertEqual((x["home"], x["problems"], x["on"]), (str(home / "aglow-notes"), {}, [*here, "ib", "telescope"]))
             self.assertEqual((x["drafts"], x["text"], x["model"]), (["Pendulum lab - measuring g"] if here else [], True, str(model)))

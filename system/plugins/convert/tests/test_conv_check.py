@@ -11,6 +11,8 @@ from unittest import mock
 
 from pack import PACK
 
+import machine
+
 from aglow_plugin_convert import conv_check as cc_
 from aglow_plugin_convert import conv_common as cc
 
@@ -389,7 +391,7 @@ class VetTest(unittest.TestCase):
         self.assertEqual(facts["memory"], [8.854])
 
 
-@unittest.skipUnless(shutil.which("bwrap") and cc.VENV_PY.exists(), "needs bubblewrap and the venv")
+@unittest.skipUnless((machine.WINDOWS or shutil.which("bwrap")) and cc.VENV_PY.exists(), "needs a sandbox and the venv")
 class SandboxTest(unittest.TestCase):
     def test_a_forgotten_symbol_is_declared(self):
         head = "from sympy import *\nfrom given import C, report\nA, d = symbols('A d', positive=True)\n"
@@ -404,7 +406,10 @@ class SandboxTest(unittest.TestCase):
         self.assertTrue(secret.exists())
         r = cc_.run_script(f"print(len(open({str(secret)!r}).read()))")
         self.assertNotEqual(r["code"], 0)
-        self.assertIn("FileNotFoundError", r["stderr"])
+        self.assertIn("PermissionError" if machine.WINDOWS else "FileNotFoundError", r["stderr"])
+        if machine.WINDOWS:                                                     # there the folder is seen, but not what is in it
+            self.assertIn("PermissionError", cc_.run_script(f"import os\nos.listdir({str(Path.home())!r})")["stderr"])
+            return
         seen = "import os\nprint(sorted(os.listdir({0!r})) if os.path.isdir({0!r}) else [])"      # the system's Python: there is no home at all
         way = {p for d in (root, Path(sys.executable).resolve()) if d.is_relative_to(Path.home()) for p in d.relative_to(Path.home()).parts[:1]}
         self.assertLessEqual(set(eval(cc_.run_script(seen.format(str(Path.home())))["stdout"])), way | {".local"})      # only the way to the interpreter
@@ -417,15 +422,15 @@ class SandboxTest(unittest.TestCase):
             socket.create_connection(("127.0.0.1", port), timeout=2).close()
             r = cc_.run_script("import socket\nsocket.create_connection(('127.0.0.1', %d), timeout=2)" % port)
         self.assertNotEqual(r["code"], 0)                                       # … but not from the sandbox
-        self.assertIn("refused", r["stderr"])
+        self.assertIn("Error" if machine.WINDOWS else "refused", r["stderr"])
         r = cc_.run_script("import socket\nsocket.create_connection(('1.1.1.1', 53), timeout=2)")
-        self.assertIn("unreachable", r["stderr"])
+        self.assertIn("Error" if machine.WINDOWS else "unreachable", r["stderr"])
 
     def test_limits(self):
         self.assertIn("MemoryError", cc_.run_script("x = bytearray(4 * 10**9)")["stderr"])
         self.assertEqual(cc_.run_script("import time\ntime.sleep(20)", timeout=1)["stderr"], "timeout")
         self.assertLessEqual(len(cc_.run_script("while True: print('x' * 1000)")["stdout"]), 20_000)
-        self.assertNotEqual(cc_.run_script("open('/usr/lib/x', 'w')")["code"], 0)
+        self.assertNotEqual(cc_.run_script(f"open({'C:/Windows/Temp/x' if machine.WINDOWS else '/usr/lib/x'!r}, 'w')")["code"], 0)
 
     def check(self, claimed, computed, quote, what="number", setup="", **more):
         code = GOOD.format(claimed=claimed, computed=computed).replace('"number"', f'"{what}"') \

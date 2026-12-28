@@ -82,7 +82,9 @@ class Plugin:
         vault = m.get("vault") if isinstance(m.get("vault"), dict) else {}
         self.options = place.merged({**vault, **m.get("options", {})}, options or {})
         self.vault = self._vault() if vault else None
-        self.needs = m.get("needs") if isinstance(m.get("needs"), dict) else {}
+        needs = m.get("needs") if isinstance(m.get("needs"), dict) else {}
+        here = needs.get(machine.SYSTEM)                          # [needs.windows]: what is different there
+        self.needs = {**needs, **(here if isinstance(here, dict) else {})}
 
     def elsewhere(self):
         """"works only on Linux" when this plugin can't run on this system, else ""."""
@@ -92,8 +94,8 @@ class Plugin:
     def missing(self):
         """What it needs and this computer has not: [text]. It may work without some of it."""
         out, packages = [], [x for x in self.needs.get("packages", []) if not any(any((place.CODE.parent / ".venv").glob(g)) for g in (f"lib*/python3*/site-packages/{x}", f"Lib/site-packages/{x}"))]
-        if programs := [x for x in self.needs.get("programs", []) if not shutil.which(x)]:
-            out.append("programs that are not there: " + ", ".join(programs))
+        if programs := [x for x in self.needs.get("programs", []) if not machine.installed(x)]:
+            out.append("programs that are not there: " + ", ".join(programs) + (f". Install them with: {self.needs['get']}" if self.needs.get("get") else ""))
         if packages:
             out.append(f"Python packages that are not there: {', '.join(packages)}" + (f". Install them with: {self.needs['install']}" if self.needs.get("install") else ""))
         return out

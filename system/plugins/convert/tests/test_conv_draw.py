@@ -6,6 +6,8 @@ from pathlib import Path
 
 from pack import PACK
 
+import machine
+
 from aglow_plugin_convert import conv_draw
 
 
@@ -17,7 +19,7 @@ class DrawTest(unittest.TestCase):
 
     def draw(self, *shapes, size="400x300", back="white"):
         args = [x for s in shapes for x in ("-draw", s)]
-        subprocess.run(["magick", "-size", size, f"xc:{back}", "-fill", "none", "-stroke", "black", "-strokewidth", "3", *args,
+        subprocess.run([machine.tool("magick"), "-size", size, f"xc:{back}", "-fill", "none", "-stroke", "black", "-strokewidth", "3", *args,
                         str(self.dir / "in.png")], check=True)
         ok = conv_draw.clean(self.dir / "in.png", self.dir / "out.png")
         return conv_draw.image_info(self.dir / "out.png")[:2] if ok else None

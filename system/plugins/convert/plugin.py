@@ -3,13 +3,13 @@
 
 def setup(api):
     def start(a):
-        import subprocess
+        import machine
 
         from . import convert
         n = len(convert.fresh_entries()) + len(convert.queue())
         if not n:
             return f"nothing new in {convert.cc.DROP}"
-        subprocess.Popen(convert.COMMAND, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        machine.detached(convert.COMMAND)
         return f"the converter works on {n} job(s) in the background; a notification comes when drafts are ready (view convert)"
 
     def make(a):
@@ -76,6 +76,17 @@ def setup(api):
             n += len(convert.rechecks())
         return f"{n} new or unfinished item(s) in 00_Inbox/convert" if n else ""
 
+    def box():
+        """Windows: does the closed box hold? Without it no note becomes a PDF and no calculation is checked."""
+        import machine
+        if machine.WINDOWS:
+            import winbox
+            try:
+                winbox.prove()
+            except OSError as e:
+                return [str(e)]
+
+    api.check(box)
     api.panel("panel", "ConvertPlate", key="-", aliases=("drafts", "converter", "notes"))
     api.look(status, "convert = converted notes that wait for his OK")
     api.tool(tool, "The note converter. start = convert the files in the drop folder. approve = file a draft (note = title or number from look convert). "

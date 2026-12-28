@@ -16,6 +16,7 @@
     aglow convert check --books               read the books that facts are checked against (check --help: more)
     aglow convert export <note>               any note as .tex and PDF
     aglow convert drop <note>                 throw the draft away (originals stay)
+    aglow convert install                     which programs are missing; on Windows it can install them for you
     aglow convert book                        make the one PDF of each notebook again (it also happens by itself)
     options: --no-web  --no-pdf  --no-limits (this run only)  --hint "topic"
              --type problems|lesson|lab|essay|code|meeting|general   (found by itself when you don't say it)
@@ -26,7 +27,6 @@ Drafts wait in vault/00_Inbox/converted/<job>/. Nothing reaches a real folder wi
 """
 
 import argparse
-import fcntl
 import hashlib
 import json
 import os
@@ -42,6 +42,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 import aglow
+import machine
 import plaintext
 
 from . import conv_common as cc
@@ -51,7 +52,7 @@ from . import conv_live
 from . import conv_types
 from . import conv_write
 
-COMMAND = [sys.executable, "-I", str(aglow.ROOT / "plugins.py"), "run", "convert"]      # the converter as a program of its own
+COMMAND = machine.python(aglow.ROOT / "plugins.py", "run", "convert")      # the converter as a program of its own
 STAGES = ["read", "write", "check", "stage"]
 OPEN = ("queued", "running", "waiting", "failed")     # jobs that a run picks up
 STAGING_KEYS = ("target", "job", "merge_into", "note")  # frontmatter only used while staged
@@ -240,7 +241,7 @@ def intake():
                 new.append(job)
                 for old in jobs():
                     if old.get("dropped") == e.name and old["id"] != job["id"] and old["status"] in OPEN \
-                            and not alive(old.get("pid")):
+                            and not machine.alive(old.get("pid")):
                         old["status"] = "replaced"
                         save(old)
         except (cc.Refused, OSError) as err:
@@ -556,7 +557,7 @@ def one_pdf(job, log=lambda s: None):
         out.mkdir(parents=True, exist_ok=True)
         dest = out / f"{name}.pdf"
         shutil.copyfile(r["pdf"], out / f".{name}.pdf.tmp")
-        (out / f".{name}.pdf.tmp").replace(dest)
+        machine.replace(out / f".{name}.pdf.tmp", dest)
         for f in Path(tmp).iterdir():                  # the .tex and its pictures, so that it can be built again
             if f.is_dir():
                 shutil.rmtree(out / f.name, ignore_errors=True)
@@ -627,16 +628,15 @@ def tell(job, what=""):
 def progress():
     """The running conversion {"title", "percent", "what", ...}, or None."""
     p = cc.read_json(cc.STATE / "progress.json")
-    return p if p and alive(p.get("pid")) else None
+    return p if p and machine.alive(p.get("pid")) else None
 
 
 def notify(done):
     """A desktop notification when drafts are ready (a run that made nothing stays quiet)."""
     ready = [j for j in done if j["status"] == "ready"]
-    if ready and shutil.which("notify-send"):
+    if ready:
         n = sum(x["status"] == "ready" for j in ready for x in j["notes"])
-        subprocess.run(["notify-send", "-a", "Aglow", f"{n} draft{'s' * (n != 1)} ready", ", ".join(j["title"] for j in ready)[:120] + "\nLook at them: aglow, then -"],
-                       timeout=10, check=False)
+        machine.notify(f"{n} draft{'s' * (n != 1)} ready", ", ".join(j["title"] for j in ready)[:120] + "\nLook at them: aglow, then -")
 
 
 def run_job(jid, log=say, **opts):
@@ -816,13 +816,12 @@ def sync(log=None, now=False):
     def seen(jid, live):
         save({**load(jid), "live": live})
     cc.STATE.mkdir(parents=True, exist_ok=True)
-    with open(cc.STATE / "sync.lock", "w", encoding="utf-8") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            return []                                # the night shift or the dashboard is doing it right now
-        return conv_live.sync(jobs(), lambda j: job_dir(j["id"]), seen, log, now=now, learn=learn,
-                              publish=lambda j: publish_book(j["id"], (j.get("public_folder") or PUBLIC_BOOKS)))
+    try:
+        with machine.locked(cc.STATE / "sync.lock", wait=False):
+            return conv_live.sync(jobs(), lambda j: job_dir(j["id"]), seen, log, now=now, learn=learn,
+                                  publish=lambda j: publish_book(j["id"], (j.get("public_folder") or PUBLIC_BOOKS)))
+    except machine.Busy:
+        return []                                    # the night shift or the dashboard is doing it right now
 
 
 def learn_from_draft(job, note, text):
@@ -904,19 +903,11 @@ def recount(summary, news):
     return re.sub(r"(\d+) (checked|disputed|not settled)", lambda m: f"{int(m[1]) + add[m[2]]} {m[2]}", summary)
 
 
-def alive(pid):
-    try:
-        os.kill(pid, 0)
-        return True
-    except (OSError, TypeError):
-        return False
-
-
 def queue():
     """Jobs to run now: open ones, except those another process is running or that failed too often."""
     out = []
     for j in jobs():
-        if j["status"] == "running" and j.get("pid") != os.getpid() and alive(j.get("pid")):
+        if j["status"] == "running" and j.get("pid") != os.getpid() and machine.alive(j.get("pid")):
             continue
         if j["status"] in OPEN and j["tries"] < MAX_TRIES:
             out.append(j)
@@ -999,7 +990,7 @@ def approve(text, to=None, public=None):
         folder = target_folder(to or fields.get("target") or note["target"])
         dest = folder / path.name
         if dest.exists():
-            raise cc.Refused(f"{dest.relative_to(cc.VAULT)} already exists; rename the draft first")
+            raise cc.Refused(f"{dest.relative_to(cc.VAULT).as_posix()} already exists; rename the draft first")
         folder.mkdir(parents=True, exist_ok=True)
         new = strip_keys(path.read_text(encoding="utf-8"))
     cc.ATTACH.mkdir(parents=True, exist_ok=True)
@@ -1008,7 +999,7 @@ def approve(text, to=None, public=None):
             shutil.copy2(files / name, cc.ATTACH / name)
     tmp = dest.with_name(dest.name + ".tmp")
     tmp.write_text(new, encoding="utf-8")
-    tmp.replace(dest)
+    machine.replace(tmp, dest)
     export_final(path, dest)
     learn_from_draft(job, note, new)
     keep_filed(job, dest)
@@ -1016,7 +1007,7 @@ def approve(text, to=None, public=None):
     path.unlink()
     note.update(status="approved", filed=str(dest))
     finish(job)
-    return f"filed: {dest.relative_to(cc.VAULT)}"
+    return f"filed: {dest.relative_to(cc.VAULT).as_posix()}"
 
 
 def approve_all(text):
@@ -1075,7 +1066,7 @@ def approve_book(text, to=None):
             shutil.copy2(staging / "files" / x, cc.ATTACH / x)
     tmp = dest.with_name(dest.name + ".tmp")
     tmp.write_text(md, encoding="utf-8")
-    tmp.replace(dest)
+    machine.replace(tmp, dest)
     if (job.get("book") or {}).get("file"):
         out.mkdir(exist_ok=True)
         pdf = Path(job["book"]["file"])
@@ -1095,7 +1086,7 @@ def approve_book(text, to=None):
     keep_filed(job, dest)
     job.setdefault("live", {})[str(dest)] = {"sha": conv_live.sha(md)}
     finish(job)
-    return f"filed: {dest.relative_to(cc.VAULT.resolve())} (one note of {len(parts)}, with PDF and .tex in _export/)"
+    return f"filed: {dest.relative_to(cc.VAULT.resolve()).as_posix()} (one note of {len(parts)}, with PDF and .tex in _export/)"
 
 
 def join_book(job):
@@ -1192,7 +1183,7 @@ def approve_public(job, note, body, fields, files, folder):
             if to.exists():
                 raise cc.Refused(f"attachments/{name} already exists in the public vault")
             written.append(to)
-            subprocess.run(["magick", str(files / name), "-strip", str(to)], check=True, capture_output=True, timeout=60)
+            subprocess.run([machine.tool("magick"), str(files / name), "-strip", str(to)], check=True, capture_output=True, timeout=60)
         written.append(dest)
         dest.write_text(text, encoding="utf-8")
         problems = vault_check(pv, dest.name)
@@ -1204,7 +1195,7 @@ def approve_public(job, note, body, fields, files, folder):
         raise
     note["public"] = str(dest)
     save(job)
-    return (f"copied to the public vault: {dest.relative_to(pv)} (not committed). "
+    return (f"copied to the public vault: {dest.relative_to(pv).as_posix()} (not committed). "
             "The draft still waits: approve it for your own vault, or drop it.")
 
 
@@ -1246,13 +1237,13 @@ def publish_book(text, folder):
     if edited and base.is_file():                    # he changed the copy, too: both changes are kept
         merged = aglow.three_way(old[copy], base.read_bytes(), new[copy])
         if merged is None:
-            raise cc.Refused(f"{copy.relative_to(pv)} was edited there in the same place as your note: make the two alike by hand")
+            raise cc.Refused(f"{copy.relative_to(pv).as_posix()} was edited there in the same place as your note: make the two alike by hand")
         new[copy] = merged
     for p, b in old.items():
         if p == copy and edited and base.is_file():
             continue
         if sha(b) not in (mine.get(str(p)), sha(new[p])):
-            raise cc.Refused(f"{p.relative_to(pv)} is already in the public vault and is not my copy, or was edited there")
+            raise cc.Refused(f"{p.relative_to(pv).as_posix()} is already in the public vault and is not my copy, or was edited there")
     try:
         for p, b in new.items():
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -1266,7 +1257,7 @@ def publish_book(text, folder):
     base.write_bytes(fresh)
     job["public"], job["public_folder"] = {**mine, **{str(p): sha(b) for p, b in new.items()}}, folder
     save(job)
-    return f"copied to the public vault: {(dest_dir / src.name).relative_to(pv)}, {len(new)} files (not committed)"
+    return f"copied to the public vault: {(dest_dir / src.name).relative_to(pv).as_posix()}, {len(new)} files (not committed)"
 
 
 def vault_check(pv, name):
@@ -1274,7 +1265,7 @@ def vault_check(pv, name):
     script = pv / ".github" / "scripts" / "check_vault.py"
     if not script.exists():
         return []
-    r = subprocess.run([sys.executable, str(script)], cwd=pv, capture_output=True, text=True, timeout=120, encoding="utf-8")
+    r = subprocess.run([sys.executable, "-X", "utf8", str(script)], cwd=pv, capture_output=True, text=True, timeout=120, encoding="utf-8")
     lines = (r.stdout + r.stderr).splitlines()
     cut = next((i for i, l in enumerate(lines) if re.match(r"\W*\d* ?warnings?\b", l, re.I)), len(lines))
     return [l.strip() for l in lines[:cut] if name in l]
@@ -1427,9 +1418,9 @@ def main(argv=None):
     if argv[:1] and argv[0] in ("-h", "--help", "help"):
         print(__doc__)
         return 0
-    if argv[:1] and argv[0] in ("bench", "check", "export", "phone"):      # these have options of their own
-        from . import conv_bench, conv_check, conv_export, conv_phone
-        return {"bench": conv_bench, "check": conv_check, "export": conv_export, "phone": conv_phone}[argv[0]].main(argv[1:])
+    if argv[:1] and argv[0] in ("bench", "check", "export", "install", "phone"):      # these have options of their own
+        from . import conv_bench, conv_check, conv_export, conv_install, conv_phone
+        return {"bench": conv_bench, "check": conv_check, "export": conv_export, "install": conv_install, "phone": conv_phone}[argv[0]].main(argv[1:])
     p = argparse.ArgumentParser(prog="aglow convert", add_help=False)
     p.add_argument("words", nargs="*")
     p.add_argument("--to")

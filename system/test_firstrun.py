@@ -238,7 +238,7 @@ class RefuseTest(Base):
 
 
 class InterviewTest(Base):
-    CONVERT = [""] if firstrun.machine.SYSTEM == "linux" else []          # the question about the converter: only where it runs
+    CONVERT = [""] if firstrun.machine.SYSTEM != "mac" else []          # the question about the converter: only where it runs
     def test_enter_everywhere(self):
         code, said = self.run_it(answers=["", "", "", "", *self.CONVERT, "", ""])          # folder, type, notes, goal, converter, ib, make it
         self.assertEqual((code, self.left), (0, []), said)

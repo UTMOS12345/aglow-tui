@@ -8,7 +8,7 @@ How it works
   2. clean_math() fixes what MathJax accepts and LaTeX does not, and refuses commands that touch files
   3. pandoc + conv_filter.lua + conv_template.tex -> .tex
   4. xelatex -> .pdf; a formula that breaks the build is shown as code instead
-Both programs run in bubblewrap: no network, no home folder, only one temporary folder is writable.
+Both programs run in a sandbox (bubblewrap, on Windows winbox.py): no network, no home folder, only one temporary folder is writable.
 The .md is only read. export() never raises: problems end up in "warnings".
 """
 
@@ -18,7 +18,6 @@ import binascii
 import functools
 import os
 import re
-import resource
 import shutil
 import subprocess
 import sys
@@ -27,7 +26,11 @@ import unicodedata
 import urllib.parse
 from pathlib import Path
 
+import machine
+
 from . import conv_common as cc
+from . import conv_fonts
+from .conv_fonts import font
 
 HERE = Path(__file__).resolve().parent
 FILTER, TEMPLATE = HERE / "conv_filter.lua", HERE / "conv_template.tex"
@@ -38,14 +41,10 @@ IMAGES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".avif", ".t
 ATTACH_DIRS = ("attachments", "Attachments", "assets", "99_System/Attachments")
 MAX_IMAGE = 60_000_000        # bytes
 TIMEOUT = 90                  # seconds for one program run
-MAIN_FONTS = ["P052", "TeX Gyre Pagella", "Nimbus Roman", "Liberation Serif", "DejaVu Serif"]
-MONO_FONTS = ["DejaVu Sans Mono", "Adwaita Mono", "Liberation Mono"]
-SYMBOL_FONTS = ["DejaVu Sans", "Adwaita Mono", "Adwaita Sans"]
-EMOJI_FONTS = ["Twemoji", "Noto Color Emoji"]
 
 
 def available():
-    return {"pandoc": shutil.which("pandoc") is not None, "xelatex": shutil.which("xelatex") is not None}
+    return {x: machine.installed(x) for x in ("pandoc", "xelatex")}
 
 
 # ---------- maths ----------
@@ -825,40 +824,6 @@ def hard_wraps(text):
 
 # ---------- fonts: every character of the note must print ----------
 
-@functools.lru_cache(maxsize=None)
-def font(family):
-    """(file, characters) of an installed system font, or None."""
-    try:
-        r = subprocess.run(["fc-match", "-f", "%{family}|%{file}|%{charset}", f"{family}:style=Regular"],
-                           capture_output=True, text=True, timeout=20, encoding="utf-8")
-        names, file, chars = r.stdout.split("|", 2)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return None
-    if family not in names.split(",") or not file.startswith("/usr/"):
-        return None
-    have = set()
-    for part in chars.split():
-        a, _, b = part.partition("-")
-        have.update(range(int(a, 16), int(b or a, 16) + 1))
-    return file, frozenset(have)
-
-
-def pick_font(families):
-    return next((f for f in families if font(f)), families[-1])
-
-
-def any_font(ch):
-    """Some other installed one-colour font that has the character."""
-    try:
-        r = subprocess.run(["fc-list", f":charset={ord(ch):x}:color=false", "family", "file"],
-                           capture_output=True, text=True, timeout=20, encoding="utf-8")
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    fams = sorted({ln.split(": ", 1)[1].split(",")[0].strip() for ln in r.stdout.splitlines()
-                   if ln.startswith("/usr/") and ": " in ln})
-    return min(fams, key=lambda f: (not f.startswith("Noto Sans CJK SC"), not f.startswith("Noto Sans"), len(f)), default=None)
-
-
 MARKS = {"✅": r"\okmark", "✔": r"\okmark", "✓": r"\okmark", "☑": r"\okmark", "❌": r"\crossmark", "✗": r"\crossmark",
          "✘": r"\crossmark", "❎": r"\crossmark", "✖": r"\crossmark", "⚠": r"\warnmark", "➕": r"\plusmark",
          "➖": "--", "★": r"\symbolchar{2605}", "☆": r"\symbolchar{2606}", "⭐": r"\symbolchar{2605}", "🌟": r"\symbolchar{2605}", "❗": r"\textbf{!}", "❕": r"\textbf{!}",
@@ -871,7 +836,7 @@ MARKS = {"✅": r"\okmark", "✔": r"\okmark", "✓": r"\okmark", "☑": r"\okma
 def unicode_setup(tex, main, mono, emoji):
     """\\newunicodechar lines for the characters the main font does not have. emoji(ch) -> picture file or None."""
     have, code_have = (font(main) or ("", frozenset()))[1], (font(mono) or ("", frozenset()))[1]
-    symbols = [f for f in SYMBOL_FONTS if font(f)]
+    symbols = [f for f in conv_fonts.SYMBOL if font(f)]
     lines, extra = [], {}
     for ch in sorted({c for c in tex if ord(c) > 126}):
         cat = unicodedata.category(ch)
@@ -889,7 +854,7 @@ def unicode_setup(tex, main, mono, emoji):
         elif cat == "Mn":
             new = ""                             # an accent no font can place
         else:
-            fam = next((f for f in symbols[1:] if ord(ch) in font(f)[1]), None) or any_font(ch)
+            fam = next((f for f in symbols[1:] if ord(ch) in font(f)[1]), None) or conv_fonts.other(ch)
             if fam:
                 cmd = extra.setdefault(fam, r"\otherfont" + chr(65 + len(extra) % 26))
                 new = rf'{{{cmd}\symbol{{"{ord(ch):04X}}}}}'
@@ -903,7 +868,10 @@ def unicode_setup(tex, main, mono, emoji):
 # ---------- running programs ----------
 
 def sandbox(cmd, work, timeout=TIMEOUT):
-    """Run cmd in bubblewrap with `work` as /work: no network, no home folder, nothing else writable."""
+    """Run cmd in bubblewrap with `work` as /work: no network, no home folder, nothing else writable. (exit code, what it said)"""
+    if machine.WINDOWS:
+        return windows_sandbox(cmd, work, timeout)
+    import resource
     args = ["bwrap", "--die-with-parent", "--new-session", "--unshare-all", "--clearenv",
             "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/bin", "/sbin",
             "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64"]
@@ -926,6 +894,31 @@ def sandbox(cmd, work, timeout=TIMEOUT):
         return 124, f"stopped after {timeout} seconds"
     except OSError as e:
         return 127, str(e)
+
+
+def windows_sandbox(cmd, work, timeout):
+    """The same in the closed box of Windows. LaTeX starts a second program for the PDF, so a few are allowed."""
+    import winbox
+    try:
+        program = machine.program(cmd[0])
+        if not program:
+            return 127, f"{cmd[0]} is not installed (aglow convert install)"
+        env = {"openin_any": "p", "openout_any": "p", "shell_escape": "f", "max_print_line": "2000", "TEXMFVAR": "texmf-var",
+               "OSFONTDIR": os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "Fonts")}
+        with tempfile.TemporaryFile() as said:
+            code = winbox.run([winbox.allow_program(program), *cmd[1:]], work, stdout=said, stderr=said, seconds=timeout, memory=4096,
+                              disk=400_000_000, processes=8, env=env)
+            said.seek(0)
+            return code, said.read(20_000_000).decode("utf-8", "replace").replace("\r\n", "\n")
+    except subprocess.TimeoutExpired:
+        return 124, f"stopped after {timeout} seconds"
+    except OSError as e:
+        return 127, str(e)
+
+
+def svg_command(file, out, side=2400):
+    """ImageMagick draws an SVG itself on Windows, where rsvg-convert is not to be had."""
+    return ["magick", "-background", "none", "-density", "200", f"svg:{file}", "-strip", "-resize", f"{side}x{side}", f"png:{out}"]
 
 
 def is_image(data):
@@ -956,9 +949,9 @@ class Pictures:
         return self.done[name]
 
     def find(self, name):
-        if re.match(r"[a-z][a-z0-9+.-]*:", name, re.I) and not name.startswith("file://"):
+        if re.match(r"[a-z][a-z0-9+.-]+:", name, re.I) and not name.startswith("file://"):      # (one letter is a disk of Windows)
             return None                          # never fetched from the web
-        path = Path(urllib.parse.unquote(name[7:]) if name.startswith("file://") else name)
+        path = machine.from_link(name[7:]) if name.startswith("file://") else Path(name)
         if path.suffix.lower() not in IMAGES:
             return None
         if path.is_absolute():
@@ -1005,9 +998,11 @@ class Pictures:
         (self.work / "picture.in").write_bytes(data)
         jpg = data.startswith(b"\xff\xd8")
         svg = b"<svg" in data[:4000] and not jpg
-        ext = ".pdf" if svg else ".jpg" if jpg else ".png"
+        ext = ".jpg" if jpg else ".pdf" if svg and not machine.WINDOWS else ".png"
         out = f"{self.folder}/{name}{ext}"
-        if svg:
+        if svg and machine.WINDOWS:
+            cmd = svg_command("picture.in", out)
+        elif svg:
             cmd = ["rsvg-convert", "-f", "pdf", "-o", out, "picture.in"]
         else:
             cmd = ["magick", "picture.in[0]", "-auto-orient", "-strip", "-resize", "2400x3200>",
@@ -1023,7 +1018,7 @@ class Pictures:
         return {"file": out, "px": 0 if svg else pixels(target)}
 
     def emoji(self, ch):
-        fam = next((f for f in EMOJI_FONTS if font(f) and ord(ch) in font(f)[1]), None)
+        fam = next((f for f in conv_fonts.EMOJI if font(f) and ord(ch) in font(f)[1]), None)
         out = f"{self.folder}/emoji-{ord(ch):x}.png"
         if (self.work / out).is_file():
             return out
@@ -1072,8 +1067,7 @@ def tex_error(log):
 class Build:
     def __init__(self, work, store, fields, pictures):
         self.work, self.store, self.fields, self.pictures = work, store, fields, pictures
-        self.main, self.mono = pick_font(MAIN_FONTS), pick_font(MONO_FONTS)
-        self.symbol = pick_font(SYMBOL_FONTS)
+        self.main, self.mono, self.symbol = map(conv_fonts.pick, (conv_fonts.MAIN, conv_fonts.MONO, conv_fonts.SYMBOL))
 
     def render(self, md):
         """Markdown with tokens -> LaTeX. Raises RuntimeError with pandoc's message."""
@@ -1083,7 +1077,7 @@ class Build:
         shutil.copyfile(TEMPLATE, self.work / "template.tex")
         code, log = sandbox(["pandoc", "--sandbox", "-f", READER, "-t", "latex", "--standalone", "--wrap=auto",
                              "--columns=100", "--template=template.tex", "--lua-filter=filter.lua",
-                             "-V", f"mainfont={self.main}", "-V", f"monofont={self.mono}", "-V", f"symbolfont={self.symbol}",
+                             *conv_fonts.for_latex("main", self.main), *conv_fonts.for_latex("mono", self.mono), *conv_fonts.for_latex("symbol", self.symbol),
                              *(["-V", "nohyphens=true"] if self.fields.get("nohyphens") else []),
                              *(["-V", "book=true"] if self.fields.get("book") else []),
                              "-o", "note.tex", "note.md"], self.work)
@@ -1164,10 +1158,14 @@ class Build:
         return changed
 
 
+def how(package):
+    return " (aglow convert install)" if machine.WINDOWS else f" (pacman package: {package})"
+
+
 @functools.lru_cache(maxsize=None)
 def has_package(name):
     try:
-        return subprocess.run(["kpsewhich", f"{name}.sty"], capture_output=True, timeout=20).returncode == 0
+        return subprocess.run([machine.tool("kpsewhich"), f"{name}.sty"], capture_output=True, timeout=60).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
 
@@ -1210,7 +1208,7 @@ def save(work, out, stem, folder, tex, pdf, warnings):
     if pdf:
         tmp = out / f"{stem}.pdf.tmp"
         shutil.copyfile(pdf, tmp)
-        tmp.replace(out / f"{stem}.pdf")
+        machine.replace(tmp, out / f"{stem}.pdf")
         return str(target), str(out / f"{stem}.pdf")
     if (out / f"{stem}.pdf").exists():
         warnings.append(f"{stem}.pdf in the folder is from an earlier export")
@@ -1227,9 +1225,9 @@ def export(md_path, out_dir, assets=(), book=None):
         text = normalise(note.read_text(encoding="utf-8", errors="replace"))
         have = available()
         if not have["pandoc"]:
-            warnings.append("pandoc is not installed, so there is no .tex or .pdf (pacman package: pandoc-cli)")
+            warnings.append(f"pandoc is not installed, so there is no .tex or .pdf{how('pandoc-cli')}")
             return result
-        if not shutil.which("bwrap"):
+        if not (machine.WINDOWS or machine.installed("bwrap")):
             warnings.append("bubblewrap is not installed; notes are only converted inside its sandbox")
             return result
         with tempfile.TemporaryDirectory(prefix="aglow-export-") as tmp:
@@ -1259,7 +1257,7 @@ def _export(note, out, assets, text, work, can_compile, result, book=None):
         build.fields.update(width=246, book={**book, "photos": photos})
     tex = build.render(md)
     if not can_compile:
-        warnings.append("xelatex is not installed, so there is only the .tex (pacman package: texlive-xetex)")
+        warnings.append(f"xelatex is not installed, so there is only the .tex{how('texlive-xetex')}")
         result["tex"], _ = save(work, out, stem, folder, tex, None, warnings)
         return
 

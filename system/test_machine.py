@@ -1,6 +1,7 @@
 """Tests for machine.py: what differs between the systems. Most run on every system; some look at the Windows words from Linux."""
 
 import ast
+import contextlib
 import os
 import re
 import subprocess
@@ -51,10 +52,10 @@ class Base(unittest.TestCase):
 
 
 class RuleTest(unittest.TestCase):
-    """What Windows can't do stands in machine.py. The converter is a plugin that only runs on Linux."""
+    """What Windows can't do stands in machine.py. The sandboxes are different on purpose: they stand in worker.py, winbox.py and the converter."""
 
     def files(self):
-        return [f for f in [*HERE.glob("*.py"), *HERE.glob("plugins/ib/**/*.py"), HERE.parent / "demo.py", HERE.parent / "run_tests.py"] if f.name != Path(__file__).name]
+        return [f for f in [*HERE.glob("*.py"), *HERE.glob("plugins/*/**/*.py"), HERE.parent / "demo.py", HERE.parent / "run_tests.py"] if f.name != Path(__file__).name]
 
     def test_nobody_else_uses_what_only_linux_has(self):
         for f in self.files():
@@ -228,6 +229,40 @@ class WordTest(Base):
         self.assertIn("winget install llama.cpp", machine.how_to_get("llama-server"))
         self.assertRaises(ValueError, machine.words, 'open "x')
 
+    def test_programs_that_are_not_in_the_path(self):
+        self.windows()
+        for folder in ("local/Pandoc", "files/ImageMagick-7.1.1-Q16", "files/ImageMagick-7.1.2-Q16", "roaming/TinyTeX/bin/windows",
+                       "local/Microsoft/WinGet/Packages/oschwartz10612.Poppler_Microsoft.Winget.Source_8wekyb3d8bbwe/poppler-26.09.0/Library/bin"):
+            (self.root / folder).mkdir(parents=True)
+        for file in ("local/Pandoc/pandoc.exe", "files/ImageMagick-7.1.1-Q16/magick.exe", "files/ImageMagick-7.1.2-Q16/magick.exe", "roaming/TinyTeX/bin/windows/tlmgr.bat",
+                     "local/Microsoft/WinGet/Packages/oschwartz10612.Poppler_Microsoft.Winget.Source_8wekyb3d8bbwe/poppler-26.09.0/Library/bin/pdftotext.exe"):
+            (self.root / file).touch()
+        self.enterContext(mock.patch.object(machine.shutil, "which", return_value=None))
+        self.enterContext(mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.root / "local"), "APPDATA": str(self.root / "roaming"), "ProgramFiles": str(self.root / "files")}))
+        found = {x: Path(machine.program(x)).relative_to(self.root).as_posix() if machine.program(x) else None for x in ("pandoc", "magick", "tlmgr", "pdftotext", "tesseract", "git")}
+        self.assertEqual((found["pandoc"], found["magick"], found["tlmgr"]), ("local/Pandoc/pandoc.exe", "files/ImageMagick-7.1.2-Q16/magick.exe", "roaming/TinyTeX/bin/windows/tlmgr.bat"))
+        self.assertTrue(found["pdftotext"].endswith("Library/bin/pdftotext.exe"))
+        self.assertEqual((found["tesseract"], found["git"], machine.tool("git"), machine.installed("pandoc")), (None, None, "git", True))
+
+    @unittest.skipUnless(machine.WINDOWS, "only Windows looks for programs in the current folder")
+    def test_no_program_from_the_current_folder(self):
+        (self.root / "planted.exe").write_bytes(b"MZ")
+        with contextlib.chdir(self.root):
+            self.assertIsNone(machine.program("planted"))
+
+    def test_a_second_name(self):
+        for i, windows in enumerate((False, True)):
+            with mock.patch.object(machine, "WINDOWS", windows):
+                file, name = self.root / f"-x {i}.txt", self.root / f"safe{i}.txt"
+                file.write_text("text", encoding="utf-8")
+                machine.second_name(file, name)
+                self.assertEqual(name.read_text(encoding="utf-8"), "text")
+                name.unlink()
+                self.assertTrue(file.exists())
+        with mock.patch.object(machine, "WINDOWS", True), mock.patch.object(os, "link", side_effect=OSError):
+            machine.second_name(file, name)
+            self.assertEqual(name.read_text(encoding="utf-8"), "text")
+
     def test_open_on_windows(self):
         self.windows()
         opened, note = [], self.root / "a.md"
@@ -287,7 +322,7 @@ class WordTest(Base):
 
     def test_no_sandbox_no_commands(self):
         self.windows()
-        self.assertIn("only there on Linux", machine.no_sandbox())
+        self.assertIn("sandbox of Linux", machine.no_sandbox())
 
 
 class ReminderTest(Base):

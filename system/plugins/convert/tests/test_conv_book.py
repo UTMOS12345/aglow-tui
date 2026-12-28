@@ -7,6 +7,8 @@ from pathlib import Path
 
 from pack import PACK
 
+import machine
+
 from aglow_plugin_convert import conv_book
 
 LAWS = "---\ntags: [a]\n---\n## Laws\n\n### Fact 2 – Newton's 2nd law\n\n$$\nF = ma\n$$\n[^c1]\n\n[^c1]: ✅ Morin, p. 71.\n\n> [!quote]- Original pages\n> ![[one.jpg]]\n"
@@ -37,17 +39,17 @@ class Assemble(unittest.TestCase):
         self.assertEqual(conv_book.escape("a_b & 5 % {x} \\input"), r"a\_b \& 5 \% \{x\} input")
 
 
-@unittest.skipUnless(shutil.which("xelatex") and shutil.which("pandoc") and shutil.which("bwrap"), "needs pandoc and xelatex")
+@unittest.skipUnless(all(map(machine.installed, ("xelatex", "pandoc", *["bwrap"] * (not machine.WINDOWS)))), "needs pandoc and xelatex")
 class Real(unittest.TestCase):
     def test_the_pdf(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             (tmp / "files").mkdir()
             for name, size in (("one.jpg", "300x500"), ("two.jpg", "300x500"), ("rod.png", "400x200")):
-                subprocess.run(["magick", "-size", size, "xc:gray80", str(tmp / "files" / name)], check=True)
+                subprocess.run([machine.tool("magick"), "-size", size, "xc:gray80", str(tmp / "files" / name)], check=True)
             r = conv_book.make("My book", [("Laws", LAWS), ("PR 1 – Rod", ROD)], tmp / "out", (tmp / "files",), INDEX, "3 facts checked")
             self.assertEqual((r["ok"], r["warnings"]), (True, []))
-            text = subprocess.run(["pdftotext", "-layout", r["pdf"], "-"], capture_output=True, text=True, check=True, encoding="utf-8").stdout
+            text = subprocess.run([machine.tool("pdftotext"), "-layout", r["pdf"], "-"], capture_output=True, text=True, check=True, encoding="utf-8").stdout
             tex = Path(r["tex"]).read_text(encoding="utf-8")
         for words in ("My book", "3 facts checked", "Contents", "Ideas, facts and methods", "Sources of the checks", "Morin, p. 71", "Photo 1: Laws, PR 1"):
             self.assertIn(words, text)

@@ -73,7 +73,7 @@ class PhoneTests(unittest.TestCase):
         code, html = self.ask("key123/")
         self.assertEqual((code, "Take or choose photos" in html), (200, True))
         cc.write_json(cc.STATE / "jobs/a/job.json", {"id": "a", "title": "Waves", "created": "1", "status": "ready", "notes": [{"title": "secret", "status": "ready"}]})
-        with mock.patch.object(convert, "alive", lambda pid: True):
+        with mock.patch.object(convert.machine, "alive", lambda pid: True):
             convert.tell({"id": "b", "title": "Optics", "stage": "check"}, "checking “x” (3 of 5)")
             state = json.loads(self.ask("key123/state")[1])
         self.assertEqual(state["now"], "66 %: Optics, checking “x” (3 of 5)")

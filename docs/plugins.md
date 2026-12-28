@@ -157,6 +157,10 @@ systems = ["linux"]                      # leave it out if it works everywhere: 
 programs = ["pandoc", "tesseract"]
 packages = ["sympy"]
 install = "uv sync --extra convert"      # how to get the packages
+
+[needs.windows]                          # only what is different there (also: linux, mac)
+programs = ["pandoc"]
+get = "aglow convert install"            # how to get the programs
 ```
 
 `aglow plugin on` and `aglow doctor` say what is missing. The plugin still starts: maybe it works without some of them.

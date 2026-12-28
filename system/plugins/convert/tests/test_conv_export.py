@@ -16,10 +16,12 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pack import PACK
 
+import machine
+
 from aglow_plugin_convert import conv_export as ce
 
 HAVE = ce.available()
-BWRAP = shutil.which("bwrap") is not None
+BOX = machine.WINDOWS or machine.installed("bwrap")
 
 
 def png(width=40, height=20):
@@ -326,7 +328,7 @@ class Files(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
 
 
-@unittest.skipUnless(HAVE["pandoc"] and BWRAP, "needs pandoc and bubblewrap")
+@unittest.skipUnless(HAVE["pandoc"] and BOX, "needs pandoc and a sandbox")
 class ToTex(Files):
     def tex(self, text, **kw):
         with mock.patch.object(ce, "available", return_value={"pandoc": True, "xelatex": False}):
@@ -397,12 +399,12 @@ class ToTex(Files):
         self.assertEqual(path.read_bytes(), before)
 
 
-@unittest.skipUnless(HAVE["pandoc"] and HAVE["xelatex"] and BWRAP and shutil.which("pdftotext"), "needs xelatex")
+@unittest.skipUnless(HAVE["pandoc"] and HAVE["xelatex"] and BOX and machine.installed("pdftotext"), "needs xelatex")
 class ToPdf(Files):
     def pdf(self, text, **kw):
         r = ce.export(self.note(text), self.out, **kw)
         self.assertTrue(r["ok"], r["warnings"])
-        out = subprocess.run(["pdftotext", "-layout", r["pdf"], "-"], capture_output=True, text=True, encoding="utf-8").stdout
+        out = subprocess.run([machine.tool("pdftotext"), "-layout", r["pdf"], "-"], capture_output=True, text=True, encoding="utf-8").stdout
         return r, out
 
     def test_everything_at_once(self):
@@ -418,7 +420,7 @@ class ToPdf(Files):
         self.assertEqual([w for w in r["warnings"] if "missing.png" not in w], [])
         folder = self.out / "test-note_files"
         self.assertTrue((folder / "fig.png").is_file())
-        again = subprocess.run(["xelatex", "-no-shell-escape", "-interaction=batchmode", "Test note.tex"], cwd=self.out,
+        again = subprocess.run([machine.tool("xelatex"), "-no-shell-escape", "-interaction=batchmode", "Test note.tex"], cwd=self.out,
                                capture_output=True, timeout=120)
         self.assertEqual(again.returncode, 0, "the .tex must compile on its own in the output folder")
 

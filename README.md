@@ -103,8 +103,8 @@ Aglow downloads nothing by itself: `aglow ai` shows where to get a model (from 3
 |---|---|---|
 | Dashboard, work log, cards, search, chat, night shift, `ib` | yes | yes |
 | Workers read and edit files | yes | yes |
-| Workers and the chat run commands, `/self` | yes, in a sandbox | no: there is no sandbox for it, so it is switched off |
-| Note converter (`convert`) | yes | no |
+| Workers and the chat run commands, `/self` | yes, in a sandbox | not yet: it is switched off |
+| Note converter (`convert`) | yes, in a sandbox (bubblewrap) | yes, in a sandbox (AppContainer, a part of Windows) |
 | Reminder for cards | systemd timer | Task Scheduler |
 
 GitHub tests every change on a clean Linux and a clean Windows: all tests, and the dashboard in a real terminal. The installation of both AI programs and a first answer were tested on Windows, too, but on a computer without a graphics card. macOS and WSL are not tested. If something breaks, please open an issue with what `aglow doctor` says.
@@ -116,12 +116,25 @@ The core is small and needs only Python and Textual. Parts that not everybody ne
 | Part | What it is | Switch it on |
 |---|---|---|
 | Core | dashboard, work log, cards, search, chat, night shift | always on |
-| `convert` | note converter: photos, PDFs, rough text → notes | `aglow plugin on convert`, then `uv sync --extra convert` |
+| `convert` | note converter: photos, PDFs, rough text → notes | `aglow plugin on convert`, then `uv sync --extra convert` and [its programs](#the-note-converter) |
 | `ib` | marks and tasks of the IB Diploma | `aglow plugin on ib` |
 | Your notes | another folder of notes, no code needed | `aglow plugin new club --vault ~/Documents/club` |
 | Your own | a panel, a command, a tool for the chat, a task for the night | `aglow plugin new hello` |
 
 `aglow` stands for `system/bin/aglow` (Windows: `system\bin\aglow`). How to write a plugin: [docs/plugins.md](docs/plugins.md).
+
+### The note converter
+
+It needs pandoc, LaTeX, ImageMagick, Poppler and Tesseract. On Linux take them from your package manager, with `bwrap` and `rsvg-convert`. On Windows Aglow can get them:
+
+```sh
+aglow plugin on convert
+uv sync --extra convert
+aglow convert install       # Windows: shows what is missing and installs it after your yes (about 400 MB)
+aglow doctor
+```
+
+Calculations that the AI writes, LaTeX and pictures run in a sandbox: no internet, none of your files, limits for time and memory. On Windows it is an AppContainer, as in web browsers. Before it is used, a small program inside tries to get out; if that works, nothing is run. [winbox.py](system/winbox.py) explains it.
 
 ## How it works
 

@@ -24,9 +24,9 @@ $endif$
 \usepackage[unicode]{hyperref}
 
 % ---------- fonts (all installed here; on another computer change the names) ----------
-\setmainfont{$mainfont$}
-\setmonofont{$monofont$}[Scale=0.82]
-\newfontfamily\symbolfont{$symbolfont$}[Scale=0.86]
+\setmainfont{$mainfont$}$if(mainoptions)$[$mainoptions$]$endif$
+\setmonofont{$monofont$}[Scale=0.82$if(monooptions)$,$monooptions$$endif$]
+\newfontfamily\symbolfont{$symbolfont$}[Scale=0.86$if(symboloptions)$,$symboloptions$$endif$]
 \setmathfont{texgyrepagella-math.otf}
 \linespread{1.06}
 $if(nohyphens)$

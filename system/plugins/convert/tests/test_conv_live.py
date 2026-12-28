@@ -1,6 +1,5 @@
 """Tests for conv_live.py and what convert.py does with filed notes. No model calls."""
 
-import fcntl
 import os
 import re
 import time
@@ -9,6 +8,8 @@ from pathlib import Path
 from unittest import mock
 
 from pack import PACK
+
+import machine
 
 from aglow_plugin_convert import conv_book
 from aglow_plugin_convert import conv_common as cc
@@ -129,8 +130,7 @@ class SyncTests(LiveBase):
         self.run_drop()
         convert.approve("Plates")
         (self.physics / "Plates.md").write_text("changed", encoding="utf-8")
-        with open(cc.STATE / "sync.lock", "w", encoding="utf-8") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with machine.locked(cc.STATE / "sync.lock"):
             self.assertEqual(convert.sync(now=True, **self.quiet), [])
         self.assertEqual(convert.sync(now=True, **self.quiet), ["Plates"])
 

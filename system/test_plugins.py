@@ -435,6 +435,8 @@ class DeepTest(Base):
         self.assertEqual(self.reg("here").on, ["here"])
 
     def test_what_is_missing(self):
+        self.make("fetchy", f'title = "H"\n[needs]\nprograms = ["other-program"]\n[needs.{plugins.machine.SYSTEM}]\nprograms = ["no-such-program"]\nget = "aglow x install"\n')
+        self.assertEqual(self.reg().installed["fetchy"].missing(), ["programs that are not there: no-such-program. Install them with: aglow x install"])
         self.make("needy", 'title = "N"\n[needs]\nprograms = ["git", "no-such-program"]\npackages = ["no_such_package"]\ninstall = "uv sync"\n')
         said = self.reg().installed["needy"].missing()
         self.assertEqual(said, ["programs that are not there: no-such-program", "Python packages that are not there: no_such_package. Install them with: uv sync"])

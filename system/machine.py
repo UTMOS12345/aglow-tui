@@ -1,6 +1,6 @@
 """What differs between Linux, macOS and Windows. The rest of Aglow asks here, so there is one place to look.
 
-Imports nothing of Aglow. The Windows parts use only what Windows itself brings (kernel32, taskkill, schtasks, PowerShell).
+Imports nothing of Aglow. The Windows parts use only what Windows itself brings (kernel32, taskkill, schtasks, PowerShell). The closed box of Windows is in winbox.py.
 """
 
 import contextlib
@@ -17,6 +17,8 @@ from urllib.request import url2pathname
 WINDOWS = os.name == "nt"
 MAC = sys.platform == "darwin"
 SYSTEM = "windows" if WINDOWS else "mac" if MAC else "linux"
+if WINDOWS:                # it looks for programs in the current folder first: a magick.exe between downloaded files must never be started
+    os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
 
 
 # ---------- files ----------
@@ -79,8 +81,13 @@ def patient(do, seconds=1.0):
 
 
 def replace(new, old):
-    """The new file takes the place of the old one."""
-    return patient(lambda: os.replace(new, old))
+    """The new file takes the place of the old one. Windows refuses while a program has the old one open (a PDF viewer)."""
+    try:
+        return patient(lambda: os.replace(new, old))
+    except PermissionError as e:
+        if WINDOWS and os.path.isfile(old):
+            raise PermissionError(f"{old} can't be changed: it is open in another program. Close it there and try again") from e
+        raise
 
 
 def read(path):
@@ -323,16 +330,54 @@ def memory():
     return s.total / 1e9 if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)) else 0
 
 
-def installed(program):
-    return shutil.which(program) is not None
+TEX = ("$APPDATA/TinyTeX/bin/windows", "$ProgramData/TinyTeX/bin/windows")
+POPPLER = ("$LOCALAPPDATA/Microsoft/WinGet/Links", "$LOCALAPPDATA/Microsoft/WinGet/Packages/oschwartz10612.Poppler*/poppler-*/Library/bin")
+PLACES = {"pandoc": ("$LOCALAPPDATA/Pandoc", "$ProgramFiles/Pandoc"), "magick": ("$ProgramFiles/ImageMagick-7*",),
+          "tesseract": ("$ProgramFiles/Tesseract-OCR", "$LOCALAPPDATA/Programs/Tesseract-OCR"),
+          **dict.fromkeys(("xelatex", "kpsewhich", "tlmgr"), TEX), **dict.fromkeys(("pdftotext", "pdftoppm", "pdfinfo", "pdfimages", "pdftohtml"), POPPLER)}
 
 
-WINGET = {"llama-server": "llama.cpp", "git": "Git.Git", "ollama": "Ollama.Ollama", "wt": "Microsoft.WindowsTerminal", "claude": "Anthropic.ClaudeCode"}
+def program(name):
+    """The full path of a program, or None. On Windows also where its installer puts it: some never enter it into the PATH,
+    and a terminal that is open does not learn of a new one."""
+    if (found := shutil.which(name)) or not WINDOWS:
+        return found
+    for place in PLACES.get(name, ()):
+        first, _, rest = place[1:].partition("/")
+        if folder := os.environ.get(first):
+            for file in sorted((f for end in ("exe", "bat") for f in Path(folder).glob(f"{rest}/{name}.{end}")), reverse=True):
+                return str(file)
+    return None
+
+
+def installed(name):
+    return program(name) is not None
+
+
+def tool(name):
+    """program(), or the bare name when it is not there: then starting it gives the usual error."""
+    return program(name) or name
+
+
+WINGET = {"llama-server": "llama.cpp", "git": "Git.Git", "ollama": "Ollama.Ollama", "wt": "Microsoft.WindowsTerminal", "claude": "Anthropic.ClaudeCode",
+          "pandoc": "JohnMacFarlane.Pandoc", "magick": "ImageMagick.ImageMagick", "tesseract": "tesseract-ocr.tesseract",
+          **dict.fromkeys(("pdftotext", "pdftoppm", "pdfinfo"), "oschwartz10612.Poppler")}
 
 
 def how_to_get(program):
     """" (winget install …)" for a program that is missing on Windows, else ""."""
     return f" (winget install {WINGET[program]})" if WINDOWS and program in WINGET else ""
+
+
+def second_name(file, name):
+    """The same file under another name, for a short time: a link, or a copy where Windows allows none."""
+    if not WINDOWS:
+        os.symlink(file, name)
+        return
+    try:
+        os.link(file, name)
+    except OSError:                                      # another disk, or a file system without links
+        shutil.copyfile(file, name)
 
 
 TOAST = """
@@ -367,7 +412,7 @@ def notify(title, body):
 def no_sandbox():
     """Why commands of the AI can't run here, or "". Without a sandbox Aglow never runs them: they could read and delete everything."""
     if WINDOWS or MAC:
-        return f"commands of the AI only run in a sandbox (bubblewrap), and that is only there on Linux. On {'Windows' if WINDOWS else 'macOS'} it can read and edit files, not run anything"
+        return f"commands of the AI only run in the sandbox of Linux (bubblewrap). On {'Windows' if WINDOWS else 'macOS'} it can read and edit files, not run anything"
     return "" if installed("bwrap") else "commands of the AI only run in a sandbox, and bubblewrap (bwrap) is not installed"
 
 

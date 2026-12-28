@@ -11,6 +11,8 @@ compare(old, new) finds small replacements; nothing leaves the laptop and no AI 
 import difflib
 import re
 
+import machine
+
 from . import conv_common as cc
 
 NAME = "99_System/Converter rules.md"
@@ -104,7 +106,7 @@ def suggest(line, key):
     file.parent.mkdir(parents=True, exist_ok=True)
     tmp = file.with_name(file.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
-    tmp.replace(file)
+    machine.replace(tmp, file)
     return True
 
 

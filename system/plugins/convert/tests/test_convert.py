@@ -591,9 +591,9 @@ class JobTests(Base):
         job = self.run_drop()[0]
         job.update(status="running", pid=1)
         convert.save(job)
-        with mock.patch.object(convert, "alive", return_value=True):
+        with mock.patch.object(convert.machine, "alive", return_value=True):
             self.assertEqual(convert.queue(), [])
-        with mock.patch.object(convert, "alive", return_value=False):
+        with mock.patch.object(convert.machine, "alive", return_value=False):
             self.assertEqual(len(convert.queue()), 1)
 
 

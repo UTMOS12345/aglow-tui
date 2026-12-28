@@ -22,6 +22,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import machine
+
 from . import conv_common as cc
 from . import conv_write
 
@@ -131,8 +133,8 @@ def start_convert():
     from . import convert
     if convert.progress():
         return "It is running already."
-    log = open(cc.STATE / "phone-convert.log", "w", encoding="utf-8")
-    subprocess.Popen(convert.COMMAND, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    with open(cc.STATE / "phone-convert.log", "wb") as log:
+        machine.detached(convert.COMMAND, log)
     return "Started. You can close this page."
 
 
@@ -210,7 +212,10 @@ def server(key, port=PORT, inbox=None, convert_now=start_convert, host="0.0.0.0"
                 self.close_connection = True
                 self.answer(500, f"the laptop could not store it: {e.strerror}")
 
-    s = ThreadingHTTPServer((host, port), Handler)
+    class Server(ThreadingHTTPServer):
+        allow_reuse_address = not machine.WINDOWS       # there it would let a second program take the same port
+
+    s = Server((host, port), Handler)
     s.daemon_threads, s.last = True, time.time()
     return s
 
@@ -223,6 +228,18 @@ def address():
             return s.getsockname()[0]
         except OSError:
             return None
+
+
+def qr_code(url):
+    """In the terminal, with the program qrencode or the Python package segno (Windows). Without them there is only the address."""
+    if machine.installed("qrencode"):
+        subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "2", url])
+        return
+    try:
+        import segno
+    except ImportError:
+        return
+    segno.make(url, error="l").terminal(border=2, compact=True)
 
 
 def main(argv=None):
@@ -238,10 +255,11 @@ def main(argv=None):
         print(f"port {PORT} is taken: is “aglow convert phone” open in another window? ({e.strerror})")
         return 1
     url, net = f"http://{ip}:{PORT}/{key}", ip.rsplit(".", 1)[0] + ".0/24"
-    if shutil.which("qrencode"):
-        subprocess.run(["qrencode", "-t", "ANSIUTF8", "-m", "2", url])
+    qr_code(url)
     print(f"Scan this with the phone (same Wi-Fi), or open {url}\nctrl+c stops it. It also stops after {IDLE // 60} minutes without use.")
-    if subprocess.run(["systemctl", "is-active", "-q", "ufw"]).returncode == 0:
+    if machine.WINDOWS:
+        print("If the phone cannot open it, the firewall of Windows blocks it. When it asks about Python, allow private networks (only at home, not in a café).")
+    elif machine.installed("systemctl") and subprocess.run(["systemctl", "is-active", "-q", "ufw"]).returncode == 0:
         print(f"If the phone cannot open it, the firewall blocks it. Allow your own Wi-Fi once:\n  sudo ufw allow from {net} to any port {PORT} proto tcp")
     print()
 

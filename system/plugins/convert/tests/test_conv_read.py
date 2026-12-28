@@ -15,10 +15,12 @@ from unittest import mock
 
 from pack import PACK
 
+import machine
+
 from aglow_plugin_convert import conv_common as cc
 from aglow_plugin_convert import conv_read as cr
 
-TOOLS = all(shutil.which(t) for t in ("magick", "pdftotext", "pdftoppm", "pdfimages", "pdfinfo", "pdftohtml"))
+TOOLS = all(machine.installed(t) for t in ("magick", "pdftotext", "pdftoppm", "pdfimages", "pdfinfo", "pdftohtml"))
 PROSE = ("Before the pendulum was used, most clocks lost about fifteen minutes every day. In that year a "
          "scientist made the first clock with a pendulum, and the error fell to a few seconds. The reason is that "
          "a pendulum of a given length always takes nearly the same time for one swing.")
@@ -97,7 +99,7 @@ class TempCase(unittest.TestCase):
         return path
 
     def magick(self, *args):
-        subprocess.run(["magick", *map(str, args)], check=True, capture_output=True)
+        subprocess.run([machine.tool("magick"), *map(str, args)], check=True, capture_output=True)
 
     def photo(self, name="IMG_1.jpg", size="800x1000"):
         """A page that no OCR will accept: a drawing and one short word."""
@@ -381,14 +383,14 @@ class TestDocx(TempCase):
         self.assertEqual(r["blocks"][0]["confidence"], "low")
         self.assertIn("1 formulas lost their layout", r["warnings"][0])
 
-    @unittest.skipUnless(shutil.which("pandoc") and shutil.which("magick"), "needs pandoc and magick")
+    @unittest.skipUnless(machine.installed("pandoc") and machine.installed("magick"), "needs pandoc and magick")
     def test_real_word_file_with_formulas_and_picture(self):
         make = self.src / "make"
         make.mkdir()
-        subprocess.run(["magick", "-size", "300x200", "xc:white", "-fill", "black", "-draw", "circle 150,100 150,150",
+        subprocess.run([machine.tool("magick"), "-size", "300x200", "xc:white", "-fill", "black", "-draw", "circle 150,100 150,150",
                         str(make / "p.png")], check=True)
         (make / "w.md").write_text("Field $E=\\sigma/2$ and\n\n$$\\int_0^1 x\\,dx$$\n\n![Lens](p.png)\n", encoding="utf-8")
-        subprocess.run(["pandoc", "w.md", "-o", str(self.src / "w.docx")], cwd=make, check=True)
+        subprocess.run([machine.tool("pandoc"), "w.md", "-o", str(self.src / "w.docx")], cwd=make, check=True)
         r = cr.read_source(self.src / "w.docx", self.work, no_reader)
         text = r["blocks"][0]["text"]
         self.assertIn("Field $E = \\sigma/2$ and", text)
@@ -434,7 +436,7 @@ class TestPdf(TempCase):
         self.magick("-size", "400x500", "xc:white", self.src / "blank.pdf")
         make_pdf(self.src / "typed.pdf", [(self.LINES, "", None)])
         path = self.src / "лекция 2.pdf"
-        subprocess.run(["pdfunite", *[str(self.src / f"{n}.pdf") for n in ("typed", "scan", "blank")], str(path)],
+        subprocess.run([machine.tool("pdfunite"), *[str(self.src / f"{n}.pdf") for n in ("typed", "scan", "blank")], str(path)],
                        check=True, capture_output=True)
         seen = []
 
@@ -473,7 +475,7 @@ class TestPhotos(TempCase):
 
     def test_sideways_page_and_its_figure_are_turned(self):
         path = self.src / "side.png"                  # a ball top left; upright after 90 degrees clockwise: top right
-        subprocess.run(["magick", "-size", "1000x600", "xc:white", "-fill", "black", "-draw", "circle 150,150 150,250",
+        subprocess.run([machine.tool("magick"), "-size", "1000x600", "xc:white", "-fill", "black", "-draw", "circle 150,150 150,250",
                         "-draw", "line 700,100 900,500", str(path)], check=True)
         with mock.patch("aglow_plugin_convert.conv_draw.clean", return_value=False):         # the cut-out as it is, before it is trimmed
             r = cr.read_source(path, self.work, self.reader(turn=90, figures=[{"caption": "b", "box": [0, 0, 0.3, 0.8]}]))
@@ -482,7 +484,7 @@ class TestPhotos(TempCase):
         w, h = cr.image_info(fig)[:2]
         self.assertGreater(w, h)                      # the 300x480 crop lies on its side now
         def dark(x, y):
-            out = subprocess.run(["magick", str(page), "-crop", f"1x1+{x}+{y}", "-colorspace", "gray", "-format",
+            out = subprocess.run([machine.tool("magick"), str(page), "-crop", f"1x1+{x}+{y}", "-colorspace", "gray", "-format",
                                   "%[fx:mean]", "info:"], capture_output=True, text=True, check=True, encoding="utf-8").stdout
             return float(out) < 0.5
         self.assertTrue(dark(450, 150))
@@ -493,10 +495,10 @@ class TestPhotos(TempCase):
 
     def test_dark_page_gets_white_paper_but_a_photo_of_a_thing_stays(self):
         def mean(file, crop):
-            return float(subprocess.run(["magick", str(file), "-crop", crop, "+repage", "-colorspace", "gray", "-format",
+            return float(subprocess.run([machine.tool("magick"), str(file), "-crop", crop, "+repage", "-colorspace", "gray", "-format",
                                          "%[fx:mean]", "info:"], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
         page = self.src / "dark.jpg"                  # grey paper that gets darker to the right, with thin dark lines
-        subprocess.run(["magick", "-size", "900x1200", "gradient:#8a8a88-#4a4a49", "-fill", "none", "-stroke", "#151525",
+        subprocess.run([machine.tool("magick"), "-size", "900x1200", "gradient:#8a8a88-#4a4a49", "-fill", "none", "-stroke", "#151525",
                         "-strokewidth", "4", "-draw", "circle 450,500 450,350", "-draw", "line 100,900 700,900", str(page)], check=True)
         r = cr.read_source(page, self.work, self.reader())
         shown = self.work / r["blocks"][0]["page_image"]
@@ -504,14 +506,14 @@ class TestPhotos(TempCase):
         self.assertGreater(mean(shown, "100x100+20+1080"), 0.95)
         self.assertLess(mean(shown, "200x4+300+898"), 0.4)   # the ink is still there
         thing = self.src / "thing.jpg"                # a colourful picture
-        subprocess.run(["magick", "-size", "900x1200", "gradient:#c04020-#2050a0", "-fill", "#20a040", "-draw",
+        subprocess.run([machine.tool("magick"), "-size", "900x1200", "gradient:#c04020-#2050a0", "-fill", "#20a040", "-draw",
                         "circle 450,500 450,200", str(thing)], check=True)
         r = cr.read_source(thing, self.work, self.reader())
         self.assertLess(mean(self.work / r["blocks"][0]["page_image"], "100x100+20+1080"), 0.5)
 
     def test_the_desk_around_the_sheet_is_cut_away(self):
         photo = self.src / "desk.jpg"                 # a sheet on a brown desk, a grey laptop above it
-        subprocess.run(["magick", "-size", "900x1200", "xc:#4a2c1c", "-fill", "#808080", "-draw", "rectangle 0,0 900,120", "-fill", "#a0a09c",
+        subprocess.run([machine.tool("magick"), "-size", "900x1200", "xc:#4a2c1c", "-fill", "#808080", "-draw", "rectangle 0,0 900,120", "-fill", "#a0a09c",
                         "-draw", "rectangle 90,240 900,1000", "-fill", "none", "-stroke", "#151525", "-strokewidth", "4",
                         "-draw", "line 200,500 700,500", "-draw", "circle 450,700 450,620", str(photo)], check=True)
         x0, y0, x1, y1 = cr.sheet_box(photo)
@@ -527,12 +529,12 @@ class TestPhotos(TempCase):
         for name, args in (("white", ["xc:white"]), ("thing", ["gradient:#c04020-#2050a0"]),
                            ("two", ["xc:#4a2c1c", "-fill", "#a0a09c", "-draw", "rectangle 0,0 900,300", "-draw", "rectangle 0,900 900,1200"])):
             photo = self.src / f"{name}.jpg"
-            subprocess.run(["magick", "-size", "900x1200", *args, str(photo)], check=True)
+            subprocess.run([machine.tool("magick"), "-size", "900x1200", *args, str(photo)], check=True)
             self.assertIsNone(cr.sheet_box(photo), name)
 
     def test_a_drawing_is_trimmed_to_the_drawing(self):
         path = self.src / "page.png"
-        subprocess.run(["magick", "-size", "1000x1000", "xc:white", "-fill", "none", "-stroke", "black", "-strokewidth", "4",
+        subprocess.run([machine.tool("magick"), "-size", "1000x1000", "xc:white", "-fill", "none", "-stroke", "black", "-strokewidth", "4",
                         "-draw", "circle 500,500 500,400", "-draw", "line 210,480 230,520", str(path)], check=True)      # "/" cut off at the left
         r = cr.read_source(path, self.work, self.reader(figures=[{"caption": "A ball", "box": [0.24, 0.3, 0.8, 0.7]}]))
         w, h = cr.image_info(self.work / r["figures"][0]["file"])[:2]

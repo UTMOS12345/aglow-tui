@@ -23,6 +23,7 @@ from pathlib import Path
 
 from . import conv_common as cc
 from . import conv_learn
+import machine
 import qwen
 
 LONG_SIDE = 1600        # pixels of the picture for the local model
@@ -92,7 +93,7 @@ def by_hand(path, see=None):
 
 def small(path, side=LONG_SIDE):
     """The picture as base64 JPEG, upright by its camera data. A small one is enlarged: the model reads small writing badly."""
-    r = subprocess.run(["magick", f"{path}[0]", "-auto-orient", "-filter", "Lanczos", "-resize", f"{side}x{side}", "-quality", "90", "jpg:-"],
+    r = subprocess.run([machine.tool("magick"), f"{path}[0]", "-auto-orient", "-filter", "Lanczos", "-resize", f"{side}x{side}", "-quality", "90", "jpg:-"],
                        capture_output=True, timeout=60, check=True)
     return base64.b64encode(r.stdout).decode()
 

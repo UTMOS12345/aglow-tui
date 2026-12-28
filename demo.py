@@ -79,7 +79,7 @@ def build(home, today=None):
     write("telescope/Mirror.md", "# Mirror\n\nA parabolic mirror brings parallel light to one point: the focus.\n")
     settings = home / ".config/aglow-tui"
     (settings / "plugins/telescope").mkdir(parents=True, exist_ok=True)
-    (settings / "config.toml").write_text('[home]\ngoal = "Science fair"\n\n[plugins]\non = ' + json.dumps(["ib", *(["convert"] if sys.platform == "linux" else []), "telescope"]) + "\n", encoding="utf-8")
+    (settings / "config.toml").write_text('[home]\ngoal = "Science fair"\n\n[plugins]\non = ' + json.dumps(["ib", *(["convert"] if sys.platform != "darwin" else []), "telescope"]) + "\n", encoding="utf-8")
     (settings / "plugins/telescope/plugin.toml").write_text(
         'title = "Telescope"\nabout = "notes of the astronomy club"\napi = 1\n\n[vault]\nfolder = "~/aglow-notes/telescope"\n', encoding="utf-8")
     (home / "tui.json").write_text(json.dumps({"dashboard": {"split": "columns", "groups": [
