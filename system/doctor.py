@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent
 
 Check = namedtuple("Check", "level name detail")
 
-VAULT_FOLDERS = ["00_Inbox", "01_Daily", "02_Areas", "03_Knowledge", "04_Sources", "05_Reviews", "99_System"]
+VAULT_FOLDERS = [f for f in aglow.VAULT_FOLDERS if f != "06_Private"]      # nobody has to keep a diary
 PROGRAMS = ["llama-server", "bwrap", "fuzzel", "notify-send", "kitty", "git"]
 TUI_KEYS = ["schedule", "shortcuts"]     # "dashboard" may be missing: then the standard layout is shown
 
@@ -39,7 +39,7 @@ def check_paths(cfg):
             checks.append(Check("ok", f"path {name}", str(path)))
         else:
             level = "fail" if name == "vault" else "warn"
-            checks.append(Check(level, f"path {name}", f"missing: {path}"))
+            checks.append(Check(level, f"path {name}", f"missing: {path} (aglow setup)"))
     return checks
 
 
@@ -47,7 +47,7 @@ def check_vault_folders(cfg):
     vault = Path(cfg["paths"]["vault"])
     missing = [f for f in VAULT_FOLDERS if not (vault / f).exists()]
     if missing:
-        return [Check("warn", "vault folders", "missing: " + ", ".join(missing))]
+        return [Check("warn", "vault folders", "missing: " + ", ".join(missing) + " (aglow setup)")]
     return [Check("ok", "vault folders", "all present")]
 
 
@@ -76,7 +76,7 @@ def check_qwen_server():
 def check_tui_config():
     path = aglow.tui_file()
     if not path.exists():
-        return [Check("warn", "tui config", f"missing: {path}")]
+        return [Check("ok", "tui config", "is made when you open Aglow for the first time")]
     try:
         conf = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:

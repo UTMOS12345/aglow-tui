@@ -1,6 +1,6 @@
 """Where Aglow keeps its things, and the settings. Knows nothing about the rest of Aglow; everything else may import it.
 
-    notes and plans   ~/aglow-notes           (another folder: AGLOW_HOME)
+    notes and plans   ~/aglow-notes           (another folder: `folder` under [notes] in your settings, or AGLOW_HOME)
     settings          ~/.config/aglow-tui     (AGLOW_CONFIG): config.toml, tui.json, plugins/
     working files     ~/.cache/aglow-tui      (AGLOW_STATE): indexes, chats, undo journal
 
@@ -24,16 +24,43 @@ def _folder(variable, xdg, standard):
     return (Path(base) if base.startswith("/") else HOME / standard) / "aglow-tui" if xdg else HOME / standard
 
 
-DATA = _folder("AGLOW_HOME", None, "aglow-notes")
 CONFIG = _folder("AGLOW_CONFIG", "XDG_CONFIG_HOME", ".config")
 STATE = _folder("AGLOW_STATE", "XDG_CACHE_HOME", ".cache")
 
 
-def expand(path):
+def settings_file():
+    return CONFIG / "config.toml"
+
+
+def own_settings():
+    """What the user's own file says. A broken one is an error with its name in it, never silently ignored."""
+    f = settings_file()
+    if not f.exists():
+        return {}
+    try:
+        return tomllib.loads(f.read_text(encoding="utf-8"))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+        raise SystemExit(f"{f} is not valid: {e}") from None
+
+
+def _notes():
+    own = own_settings().get("notes")
+    folder = own.get("folder") if isinstance(own, dict) else None
+    if os.environ.get("AGLOW_HOME") or not folder:
+        return _folder("AGLOW_HOME", None, "aglow-notes")
+    if not isinstance(folder, str) or not Path(folder).expanduser().is_absolute():
+        raise SystemExit(f"{settings_file()}: folder under [notes] must be a full path, like ~/aglow-notes")
+    return Path(folder).expanduser()
+
+
+DATA = _notes()
+
+
+def expand(path, data=None):
     """A path from the settings. ~/aglow-notes means the notes folder, wherever it is."""
     text = str(path)
     if text == NOTES or text.startswith(NOTES + "/"):
-        return DATA / text[len(NOTES):].lstrip("/")
+        return (data or DATA) / text[len(NOTES):].lstrip("/")
     return Path(text).expanduser()
 
 
@@ -45,21 +72,10 @@ def merged(base, own):
     return out
 
 
-def settings_file():
-    return CONFIG / "config.toml"
-
-
 def settings():
-    """All settings. A broken own file is an error with its name in it, never silently ignored."""
+    """All settings: the standard ones with the user's own on top."""
     with open(CODE / "config.toml", "rb") as f:
-        out = tomllib.load(f)
-    own = settings_file()
-    if own.exists():
-        try:
-            out = merged(out, tomllib.loads(own.read_text(encoding="utf-8")))
-        except tomllib.TOMLDecodeError as e:
-            raise SystemExit(f"{own} is not valid: {e}") from None
-    return out
+        return merged(tomllib.load(f), own_settings())
 
 
 def with_value(text, section, key, value):

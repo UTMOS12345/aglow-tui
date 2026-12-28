@@ -4,7 +4,7 @@
     aglow plugin list                       what is there, what is on
     aglow plugin on | off <name>
     aglow plugin new <name>                 a small working example in your settings folder
-    aglow plugin new <name> --vault <dir>   a folder of notes as a plugin, no code
+    aglow plugin new <name> --vault <dir> [--private <folder in it>]   a folder of notes as a plugin, no code
 
 A plugin is a folder with a plugin.toml and, if it does more than add a vault, a plugin.py with setup(api).
 Aglow's own are in system/plugins/, yours in ~/.config/aglow-tui/plugins/. How to write one: docs/plugins.md.
@@ -356,17 +356,17 @@ def current():
 
 # ---------- terminal ----------
 
-TOML = '''title = "{title}"
+TOML = '''title = {title}
 about = "one line about it"
 api = 1
 '''
-VAULT = '''title = "{title}"
+VAULT = '''title = {title}
 about = "a folder of notes"
 api = 1
 
 [vault]
 folder = {folder}
-private = []          # folders in it that nobody may read, e.g. ["diary"]
+private = {private}          # folders in it that nobody may read, e.g. ["diary"]
 search = true         # found by the search and the agent
 weight = 1.0          # 1.2 = counts more in a search, 0.8 = less
 '''
@@ -396,7 +396,34 @@ def switch(name, on):
     aglow.write_safe(f, place.with_value(old, "plugins", "on", "[" + ", ".join(map(text, new)) + "]"))
 
 
-def create(name, vault=None):
+def vault_folder(folder, private=(), searched=()):
+    """(folder, private folders in it) of a folder of notes, checked. A private folder that is not there is an error:
+    a typing mistake must not leave a diary open. searched: folders that Aglow searches already."""
+    f = Path(folder).expanduser().resolve()
+    if not f.is_dir():
+        raise Broken(f"{folder} is not a folder")
+    if place.HOME.resolve().is_relative_to(f):
+        raise Broken("please choose the folder with your notes, not your whole home folder")
+    for r in (Path(r).resolve() for r in searched):
+        if f.is_relative_to(r) or r.is_relative_to(f):
+            raise Broken(f"Aglow searches {r} already, and {f} is " + ("the same folder" if f == r else "a part of it" if f.is_relative_to(r) else "around it"))
+    for p in private:
+        inside = (f / p).resolve()
+        if inside == f or not inside.is_relative_to(f) or not inside.is_dir():
+            raise Broken(f"there is no folder {p} in {f}")
+    return f, list(private)
+
+
+def free_name(words):
+    """A name for a new plugin, made from the name of a folder."""
+    base = re.sub(r"^[0-9]+|[^a-z0-9]", "", words.lower())[:20]
+    for name in (base, f"my{base or 'notes'}"[:20], *(f"{(base or 'notes')[:17]}{n}" for n in range(2, 1000))):
+        if NAME.fullmatch(name) and name not in RESERVED and not any((root / name).exists() for root in folders()):
+            return name
+    raise Broken("no free name for the plugin")
+
+
+def create(name, vault=None, private=(), title=None):
     if not NAME.fullmatch(name):
         raise Broken("a name is 2 to 20 small letters or digits and begins with a letter")
     if name in RESERVED:
@@ -404,13 +431,11 @@ def create(name, vault=None):
     if any((root / name).exists() for root in folders()):
         raise Broken(f"there is already a plugin called {name}")
     if vault is not None:
-        vault = Path(vault).expanduser().resolve()
-        if not vault.is_dir():
-            raise Broken(f"{vault} is not a folder")
+        vault, private = vault_folder(vault, private)
     d = place.CONFIG / "plugins" / name
     d.mkdir(parents=True)
-    title = name.capitalize()
-    (d / "plugin.toml").write_text((VAULT.format(title=title, folder=text(vault)) if vault else TOML.format(title=title)), encoding="utf-8")
+    title = title or name.capitalize()
+    (d / "plugin.toml").write_text((VAULT.format(title=text(title), folder=text(vault), private="[" + ", ".join(map(text, private)) + "]") if vault else TOML.format(title=text(title))), encoding="utf-8")
     if not vault:
         (d / "plugin.py").write_text(CODE.format(title=title, name=name), encoding="utf-8")
     return d
@@ -425,11 +450,14 @@ def main(argv=None):
     new = sub.add_parser("new")
     new.add_argument("name")
     new.add_argument("--vault", metavar="FOLDER", help="a folder of notes; needs no code")
+    new.add_argument("--private", metavar="NAME", action="append", default=[], help="a folder in it that nobody may read (can be repeated)")
     a = ap.parse_args(argv)
     reg = current()
     try:
         if a.cmd == "new":
-            d = create(a.name, a.vault)
+            if a.private and not a.vault:
+                raise Broken("--private needs --vault")
+            d = create(a.name, a.vault, a.private)
             print(f"made {d}\nlook at the files, then: aglow plugin on {a.name}")
         elif a.cmd in ("on", "off"):
             if a.cmd == "on" and a.name not in reg.installed:

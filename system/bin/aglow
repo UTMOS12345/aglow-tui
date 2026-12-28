@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # aglow — open the Aglow command centre (TUI).
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
+[ "$1" = setup ] && shift && exec uv run --quiet --project "$ROOT" python -I "$ROOT/system/firstrun.py" "$@"
 [ "$1" = doctor ] && exec python3 -I "$ROOT/system/doctor.py"
 [ "$1" = plugin ] && shift && exec python3 -I "$ROOT/system/plugins.py" "$@"
 [ "$1" = search ] && shift && exec python3 -I "$ROOT/system/embed.py" "$@"

@@ -31,6 +31,8 @@ import subprocess
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from shlex import quote
+from urllib.parse import quote as url_quote
 
 from rich.text import Text
 from textual import work
@@ -53,6 +55,8 @@ import worker  # noqa: E402
 import assistant  # noqa: E402
 import control  # noqa: E402
 import night  # noqa: E402
+import firstrun  # noqa: E402
+import place  # noqa: E402
 import plugins  # noqa: E402
 from plate import Plate, mono  # noqa: E402
 import search  # noqa: E402
@@ -69,6 +73,7 @@ import workview  # noqa: E402
 import threading
 
 CONF = aglow.tui_file()
+PATHS = {k: place.expand(v) for k, v in place.settings()["paths"].items()}
 STATE = qwen.STATE / "tui_state.json"
 
 BANNER = [" ▄▀█ █▀▀ █   █▀█ █ █ █", " █▀█ █▄█ █▄▄ █▄█ ▀▄▀▄▀"]
@@ -89,10 +94,10 @@ DEFAULTS = {
     "shortcuts": [
         {"key": "n", "label": "Nandgame", "cmd": "xdg-open https://nandgame.com"},
         {"key": "h", "label": "HDLBits", "cmd": "xdg-open https://hdlbits.01xz.net"},
-        {"key": "a", "label": "Main plan", "cmd": "xdg-open ~/'aglow-notes/plans/Main plan.md'"},
-        {"key": "t", "label": "Timeline", "cmd": "xdg-open ~/aglow-notes/plans/Timeline.md"},
-        {"key": "o", "label": "Obsidian: Aglow Home", "cmd": "xdg-open 'obsidian://open?path='$HOME/aglow-notes/vault/Home.md"},
-        {"key": "c", "label": "Claude in my notes", "cmd": "kitty -d ~/aglow-notes claude"},
+        {"key": "a", "label": "Main plan", "cmd": f"xdg-open {quote(str(PATHS['main_plan']))}"},
+        {"key": "t", "label": "Timeline", "cmd": f"xdg-open {quote(str(PATHS['timeline']))}"},
+        {"key": "o", "label": "Obsidian: Aglow Home", "cmd": f"xdg-open 'obsidian://open?path={url_quote(str(PATHS['vault'] / 'Home.md'))}'"},
+        {"key": "c", "label": "Claude in my notes", "cmd": f"kitty -d {quote(str(place.DATA))} claude"},
         {"key": "g", "label": "GitHub", "cmd": "xdg-open https://github.com"},
     ],
 }
@@ -1713,8 +1718,9 @@ class StatsPlate(Plate):
     def reload(self) -> None:
         app = self.app
         t = Text()
-        t.append(f" T-{app.goal_days:>3} DAYS  ", style="reverse bold")
-        t.append(f"  to {self.app.cfg['home'].get('goal') or 'your goal'}\n\n")
+        if app.goal_days is not None:
+            t.append(f" T-{app.goal_days:>3} DAYS  ", style="reverse bold")
+            t.append(f"  to {self.app.cfg['home']['goal']}\n\n")
         t.append(f" inbox open ....... {aglow.inbox_count(app.cfg)}\n")
         t.append(f" log streak ....... {app.streak()} day(s)\n")
         done = sum(e.result == "done" for e in app.work.of(date.today()).values())
@@ -2483,7 +2489,7 @@ class AglowApp(App):
         self.state = load_json(STATE, {})
         self.qwen_state = "checking"
         self.quote = random.choice(QUOTES)
-        self.goal_days = 0
+        self.goal_days = None               # not known, or no goal
         self.memory_line = ""
         self.view = "dash"
 
@@ -2629,15 +2635,17 @@ class AglowApp(App):
 
     def tick(self):
         today = date.today()
-        deadlines, _ = aglow.read_deadlines(self.cfg, today) if self.goal_days == 0 else ([], None)
         goal = self.cfg["home"].get("goal", "")
-        main = next((d for d in deadlines if goal and goal in d.milestone), None)
+        deadlines, _ = aglow.read_deadlines(self.cfg, today) if goal and self.goal_days is None else ([], None)
+        main = next((d for d in deadlines if goal in d.milestone and d.start >= today), None)
         if main:
             self.goal_days = (main.start - today).days
         dot = {"running": "●", "starting": "◐"}.get(self.qwen_state.split()[0], "○")
         s = Text()
-        s.append(f"T-{self.goal_days}d {goal}", style="bold")
-        s.append(f"  │  QWEN {dot} {self.qwen_state}  │  ")
+        if self.goal_days is not None:
+            s.append(f"T-{self.goal_days}d {goal}", style="bold")
+            s.append("  │  ")
+        s.append(f"QWEN {dot} {self.qwen_state}  │  ")
         if self.memory_line:
             s.append(f"{self.memory_line} (=)  │  ")
         s.append(datetime.now().strftime("%a %d %b  %H:%M:%S"), style="bold")
@@ -2862,7 +2870,7 @@ class AglowApp(App):
         self.push_screen(workview.DiaryScreen(head, old, kept or {}, plan), save)
 
     def action_refresh(self) -> None:
-        self.goal_days = 0
+        self.goal_days = None               # not known, or no goal
         self.reload_all()
         self.notify("refreshed")
 
@@ -2893,4 +2901,8 @@ class AglowApp(App):
 
 
 if __name__ == "__main__":
+    if firstrun.needed() and sys.stdin.isatty():         # the very first start
+        if firstrun.main([], opens=True):
+            sys.exit(1)
+        os.execv(sys.executable, [sys.executable, *sys.argv])      # again, with the new settings
     AglowApp().run()

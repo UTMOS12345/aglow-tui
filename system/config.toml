@@ -1,5 +1,8 @@
 # Aglow: the standard settings. Don't edit this file; put the lines you want to change into
-# ~/.config/aglow-tui/config.toml (same [sections]). ~/aglow-notes stands for your notes folder.
+# ~/.config/aglow-tui/config.toml (same [sections]). `aglow setup` makes that file and your folders.
+
+[notes]
+folder = "~/aglow-notes"  # your notes folder; in all other lines ~/aglow-notes stands for it, wherever it is
 
 # Your vault and your plan files. Aglow only reads the plans.
 [paths]
@@ -17,7 +20,7 @@ on = []                  # the settings of a plugin stand under [plugin.<name>],
 folders = []
 
 [home]
-goal = "Science fair"    # the deadline counted down in the top bar
+goal = ""                # words of a deadline in the timeline, counted down in the top bar
 countdown_items = 10     # how many upcoming deadlines to show
 brief_horizon_days = 14  # deadlines shown in the daily brief
 

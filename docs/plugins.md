@@ -13,7 +13,7 @@ One plugin can be both. All plugins are off until you switch them on.
 aglow plugin list                              # what is there, what is on, what is broken
 aglow plugin on ib                             # then start Aglow again
 aglow plugin off ib
-aglow plugin new club --vault ~/Documents/club # a folder of notes
+aglow plugin new club --vault ~/Documents/club --private diary   # a folder of notes
 aglow plugin new hello                         # a small working example with code
 ```
 
@@ -23,7 +23,7 @@ Plugins that come with Aglow are in `system/plugins/`. Yours are in `~/.config/a
 
 ## A vault
 
-`aglow plugin new club --vault ~/Documents/club` writes this `plugin.toml`:
+`aglow plugin new club --vault ~/Documents/club --private diary` writes this `plugin.toml`:
 
 ```toml
 title = "Club"
@@ -39,7 +39,8 @@ weight = 1.0          # 1.2 = counts more in a search, 0.8 = less
 
 - The chat can search in this vault alone, by the name of the plugin (`club`).
 - Nothing in Aglow writes into it.
-- The `private` folders stay blocked when the plugin is off, too. If the list has a mistake, the vault is not used at all.
+- The `private` folders stay blocked when the plugin is off, too. If the list is not valid, the vault is not used at all.
+- `aglow setup` can add a vault, too: it asks for a folder of notes that you have already.
 
 ## A plugin with code
 

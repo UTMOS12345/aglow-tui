@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parent
 MONTHS = {m: i for i, m in enumerate(
     "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(), start=1)}
 DASH = r"[–—-]"
+VAULT_FOLDERS = ["00_Inbox", "01_Daily", "02_Areas", "03_Knowledge", "04_Sources", "05_Reviews", "06_Private", "99_System"]
 
 
 # ---------- helpers ----------

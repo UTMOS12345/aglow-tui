@@ -133,9 +133,9 @@ class DoctorTest(unittest.TestCase):
     def test_tui_valid_ok(self):
         self.assertEqual([c.level for c in doctor.check_tui_config()], ["ok"])
 
-    def test_tui_missing_warn(self):
+    def test_tui_missing_is_normal_before_the_first_start(self):
         (self.root / "tui.json").unlink()
-        self.assertEqual([c.level for c in doctor.check_tui_config()], ["warn"])
+        self.assertEqual([c.level for c in doctor.check_tui_config()], ["ok"])
 
     def test_tui_invalid_json_fail(self):
         (self.root / "tui.json").write_text("{not json")
