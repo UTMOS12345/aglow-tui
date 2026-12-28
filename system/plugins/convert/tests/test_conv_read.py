@@ -436,8 +436,9 @@ class TestPdf(TempCase):
         self.magick("-size", "400x500", "xc:white", self.src / "blank.pdf")
         make_pdf(self.src / "typed.pdf", [(self.LINES, "", None)])
         path = self.src / "лекция 2.pdf"
-        subprocess.run([machine.tool("pdfunite"), *[str(self.src / f"{n}.pdf") for n in ("typed", "scan", "blank")], str(path)],
+        subprocess.run([machine.tool("pdfunite"), *[str(self.src / f"{n}.pdf") for n in ("typed", "scan", "blank")], str(self.src / "all.pdf")],
                        check=True, capture_output=True)
+        (self.src / "all.pdf").rename(path)
         seen = []
 
         def reader(images, folder):
@@ -601,7 +602,9 @@ class TestPhotos(TempCase):
 
     def test_strange_file_names(self):
         base = self.photo().read_bytes()
-        names = ["-x [0]; echo 'hi'.jpg", 'a:b%d "q".jpg', "конспект по физике.jpg", "@list.jpg", "*?.jpg", "x\ny.jpg"]
+        names = ["-x [0]; echo 'hi'.jpg", "конспект по физике.jpg", "@list.jpg", "a %d %PATH% ^&.jpg"]
+        if not machine.WINDOWS:                      # there no file can have such a name
+            names += ['a:b%d "q".jpg', "*?.jpg", "x\ny.jpg"]
         paths = [self.write(n, base + bytes([i])) for i, n in enumerate(names)]
         r = cr.read_job(paths, self.work, self.reader())
         self.assertEqual(({b["source"] for b in r["blocks"]}, r["warnings"]), (set(names), []))

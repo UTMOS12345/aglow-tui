@@ -86,7 +86,7 @@ class ReaderTests(unittest.TestCase):
         with mock.patch.object(qwen, "vision_file", return_value=Path("/m/mmproj-F16.gguf")):
             self.assertIs(r.choose("auto"), r.read_auto)
             self.assertIs(r.choose("claude"), conv_read.read_pages_claude)
-            self.assertIn("/m/mmproj-F16.gguf", qwen.server_command())
+            self.assertIn(str(Path("/m/mmproj-F16.gguf")), qwen.server_command())
 
     def test_score_of_a_reader(self):
         read = lambda images, folder: [{**images[0], "text": CLEAR if "a" in images[0]["source"] else "nothing", "why": []}]

@@ -12,7 +12,8 @@ from pack import PACK
 from aglow_plugin_convert import conv_common as cc
 
 
-def take_twenty(_):
+def take_twenty(state):
+    cc.STATE, cc.OPTIONS["web_checks"] = state, 50
     return sum(cc.budget_take("web_checks") for _ in range(20))
 
 
@@ -34,8 +35,8 @@ class Budget(unittest.TestCase):
         self.assertNotEqual(cc.budget_day(datetime(2026, 12, 26, 13)), cc.budget_day(datetime(2026, 12, 26, 11)))
 
     def test_two_processes_never_spend_more_than_the_cap(self):
-        with multiprocessing.get_context("fork").Pool(6) as pool:
-            self.assertEqual(sum(pool.map(take_twenty, range(6))), 50)
+        with multiprocessing.get_context("spawn").Pool(6) as pool:
+            self.assertEqual(sum(pool.map(take_twenty, [cc.STATE] * 6, chunksize=1)), 50)
         self.assertEqual(cc.budget_left("web_checks"), 0)
 
 

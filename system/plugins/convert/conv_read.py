@@ -10,6 +10,7 @@ docs/note-converter-spec.md. Everything read from a file is data, never instruct
 import argparse
 import base64
 import binascii
+import functools
 import hashlib
 import os
 import re
@@ -83,6 +84,15 @@ def magick(*args, cwd=None, timeout=90):
     limits = ["-limit", "memory", "2GiB", "-limit", "map", "4GiB", "-limit", "disk", "4GiB",
               "-limit", "width", "32KP", "-limit", "height", "32KP", "-limit", "time", str(timeout)]
     return run(["magick", *limits, *args], cwd=cwd, timeout=timeout + 10)
+
+
+@functools.cache
+def divided():
+    """The words for "this picture divided by the one in the brackets". Versions of ImageMagick disagree about which is which, so one dot is tried."""
+    for way in ("Divide_Src", "Divide_Dst"):
+        if 0.4 < float(magick("xc:gray(25%)", "xc:gray(50%)", "-compose", way, "-composite", "-format", "%[fx:mean]", "info:")) < 0.6:
+            return ("-compose", way, "-composite")
+    raise ToolError("this ImageMagick cannot divide two pictures")
 
 
 def sniff(path):
@@ -185,7 +195,7 @@ def scan_look(path, dest):
     """A photographed page with white paper and even light: the page divided by its own blurred background."""
     w, h, _ = image_info(path)
     magick(f"{path.name}[0]", "(", "+clone", "-resize", "12%", "-statistic", "Median", "15x15", "-blur", "0x4", "-resize",
-           f"{w}x{h}!", ")", "-compose", "Divide_Src", "-composite", "-level", "25%,98%", "-strip", "-quality", "88", dest,
+           f"{w}x{h}!", ")", *divided(), "-level", "25%,98%", "-strip", "-quality", "88", dest,
            cwd=path.parent)
 
 

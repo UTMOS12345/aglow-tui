@@ -32,12 +32,12 @@ def latex_missing():
 
 def steps():
     """[(what it is, how to start it)] for Windows. A function: tlmgr is only there after the step before."""
-    out = [(title, lambda name=name: ["winget", "install", "--id", machine.WINGET[name], "--exact", "--source", "winget"])
+    out = [(title, lambda name=name: [machine.tool("winget"), "install", "--id", machine.WINGET[name], "--exact", "--source", "winget"])
            for name, title in WINGET.items() if not machine.installed(name)]
     fresh = not machine.installed("xelatex")
     if fresh:
         get = f'$ErrorActionPreference = "Stop"; $file = "$env:TEMP\\aglow-tinytex.ps1"; Invoke-RestMethod {TINYTEX} -OutFile $file; & $file; Remove-Item $file'
-        out.append(("TinyTeX (LaTeX)", lambda: ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", get]))
+        out.append(("TinyTeX (LaTeX)", lambda: [machine.tool("powershell"), "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", get]))
     if fresh or latex_missing():
         out.append(("LaTeX packages for the notes", lambda: [machine.tool("tlmgr"), "install", *latex_missing()]))
     return out

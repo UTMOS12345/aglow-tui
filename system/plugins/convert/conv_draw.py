@@ -9,7 +9,7 @@ plus the letters that belong to such a cut-off word. The page itself stays in th
 
 from pathlib import Path
 
-from .conv_read import ToolError, image_info, magick
+from .conv_read import ToolError, divided, image_info, magick
 
 WORK = 640          # long side of the picture that is examined
 INK = 217           # darker than this (white paper = 255) is ink; the squares of the paper are paler
@@ -117,7 +117,7 @@ def flatten(src, dest):
     look = ("-colorspace", "gray") if red > 0.002 else ("-colorspace", "sRGB", "-channel", "R", "-separate", "+channel")
     r = max(2, round(max(w, h) / 140))
     magick(src.name, "-alpha", "remove", "-alpha", "off", *look, "(", "+clone", "-resize", "25%", "-morphology", "Close", f"Disk:{r}",
-           "-blur", f"0x{r}", "-resize", f"{w}x{h}!", ")", "-compose", "Divide_Src", "-composite", "-depth", "8", f"png:{dest}", cwd=src.parent)
+           "-blur", f"0x{r}", "-resize", f"{w}x{h}!", ")", *divided(), "-depth", "8", f"png:{dest}", cwd=src.parent)
 
 
 def clean(src, dest):

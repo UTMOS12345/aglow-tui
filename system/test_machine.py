@@ -252,9 +252,9 @@ class WordTest(Base):
         (self.root / "poppler").mkdir()
         for name in ("pdftoppm.exe", "pdftotext.exe"):
             (self.root / "poppler" / name).touch()
-        self.enterContext(mock.patch.object(machine, "_path_now", return_value="new"))
-        there = {"pdftotext": "C:/Git/pdftotext.exe"}
-        self.enterContext(mock.patch.object(machine.shutil, "which", lambda x, path=None: {**there, "pdftoppm": str(self.root / "poppler/pdftoppm.exe")}.get(x) if path == "new" else there.get(x)))
+        self.enterContext(mock.patch.object(machine, "_path_now", return_value=""))
+        there = {"pdftotext": "C:/Git/pdftotext.exe", "pdftoppm": str(self.root / "poppler/pdftoppm.exe")}
+        self.enterContext(mock.patch.object(machine.shutil, "which", lambda x, path=None: there.get(x)))
         self.assertEqual((machine.program("pdftotext"), machine.program("pdfinfo")), (str(self.root / "poppler/pdftotext.exe"), None))
 
     @unittest.skipUnless(machine.WINDOWS, "the list stands in the registry of Windows")
@@ -264,8 +264,11 @@ class WordTest(Base):
     @unittest.skipUnless(machine.WINDOWS, "only Windows looks for programs in the current folder")
     def test_no_program_from_the_current_folder(self):
         (self.root / "planted.exe").write_bytes(b"MZ")
-        with contextlib.chdir(self.root):
-            self.assertIsNone(machine.program("planted"))
+        for path in ("", ";", ".", ";;C:\\nowhere;", "sub"):
+            with contextlib.chdir(self.root), mock.patch.dict(os.environ, {"PATH": path}), mock.patch.object(machine, "_path_now", return_value=path):
+                self.assertIsNone(machine.program("planted"), path)
+        with mock.patch.dict(os.environ, {"PATH": str(self.root)}):
+            self.assertEqual(Path(machine.program("planted")).stem, "planted")
 
     def test_a_second_name(self):
         for i, windows in enumerate((False, True)):

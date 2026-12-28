@@ -28,6 +28,9 @@ jobs:
           system\bin\aglow convert install
           if ($LASTEXITCODE) { exit 1 }
           system\bin\aglow doctor
+      - name: What the programs say
+        if: ${{ !cancelled() }}
+        run: uv run --extra convert python -X utf8 .github/look.py
       - name: A note becomes a PDF
         if: ${{ !cancelled() }}
         run: |

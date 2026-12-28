@@ -190,9 +190,9 @@ class LintTests(unittest.TestCase):
     def test_speed(self):
         for piece in (GOOD.split("---\n", 2)[2], "$ " * 40 + "\n", "`" * 3 + " $x$ | > \\( \\[ \n", "word " * 40 + "\n"):
             text = piece * (200_000 // len(piece))
-            t0 = time.time()
+            t0 = time.process_time()                    # not the clock: other programs may be busy
             lint(fix(text), {"a"})
-            self.assertLess(time.time() - t0, 2, repr(piece[:20]))
+            self.assertLess(time.process_time() - t0, 2, repr(piece[:20]))
 
 
 if __name__ == "__main__":

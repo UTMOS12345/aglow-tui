@@ -356,7 +356,8 @@ def program(name):
     if name in POPPLER and (main := program("pdftoppm")):          # Git for Windows has a pdftotext too, but an old one
         beside = Path(main).with_name(name + ".exe")
         return str(beside) if beside.is_file() else None
-    if found := shutil.which(name) or shutil.which(name, path=_path_now()):
+    folders = (os.environ.get("PATH", "") + ";" + _path_now()).split(";")
+    if found := shutil.which(name, path=";".join(x for x in folders if os.path.isabs(x))):      # an empty entry would mean the current folder
         return found
     for place in PLACES.get(name, ()):
         first, _, rest = place[1:].partition("/")

@@ -1107,6 +1107,9 @@ class Build:
         driver = re.search(r"^xdvipdfmx:fatal: .*$", out, re.M)
         if code in (124, 127) or driver:
             text = f"! {driver.group(0) if driver else out}\n"
+        elif code and not log.is_file():                          # it did not even begin: its last words, or the number Windows gives
+            said = [x.strip() for x in out.splitlines() if x.strip()]
+            text = f"! xelatex did not start ({code & 0xFFFFFFFF:#x}): {' / '.join(said[-3:])[-300:] or 'it said nothing'}\n"
         return code == 0, text
 
     def draft(self, tex):
