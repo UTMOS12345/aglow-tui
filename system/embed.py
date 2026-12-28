@@ -106,6 +106,8 @@ def _post(body):
 
 
 def available():
+    if not machine.listens(int(OLLAMA.rsplit(":", 1)[1])):
+        return False
     try:
         with urllib.request.urlopen(OLLAMA + "/api/version", timeout=2):
             return True

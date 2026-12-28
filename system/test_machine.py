@@ -199,7 +199,18 @@ class ProcessTest(Base):
         machine.end(p.pid, group=True)
         p.wait(20)
         inner = int(file.read_text(encoding="utf-8").split()[1])
-        self.assertTrue(wait_for(lambda: not machine.alive(inner) or not machine.WINDOWS and b"python" not in Path(f"/proc/{inner}/cmdline").read_bytes()))
+        file.write_text(str(inner), encoding="utf-8")
+        self.assertTrue(wait_for(lambda: not machine.alive(inner) or machine.running(file, "python") is None))
+        machine.end(p.pid, group=True)                       # gone already: nothing to do
+
+    def test_a_port(self):
+        import socket
+        with socket.create_server(("127.0.0.1", 0)) as s:
+            port = s.getsockname()[1]
+            self.assertTrue(machine.listens(port))
+        t = time.monotonic()
+        self.assertFalse(machine.listens(port))
+        self.assertLess(time.monotonic() - t, 1)
 
     def test_our_own_programs(self):
         r = subprocess.run(machine.python(HERE / "cli.py", "j", "--help"), capture_output=True, text=True, encoding="utf-8", timeout=60)

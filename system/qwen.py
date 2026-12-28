@@ -50,6 +50,8 @@ PRIVATE = [p.resolve() for p in (place.expand(_S["paths"]["vault"]) / "06_Privat
 # ---------- server management ----------
 
 def healthy():
+    if not machine.listens(PORT):
+        return False
     try:
         with urllib.request.urlopen(BASE + "/health", timeout=2) as r:
             return json.load(r).get("status") == "ok"

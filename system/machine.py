@@ -197,14 +197,15 @@ def running(file, word):
 
 
 def end(pid, group=False):
-    """End a process. group: at once, with everything it has started."""
+    """End a process. group: at once, with everything it has started. It is fine if it has just ended by itself."""
     import signal
     if WINDOWS:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, timeout=30)
-    elif group:
-        os.killpg(pid, signal.SIGKILL)
-    else:
-        os.kill(pid, signal.SIGTERM)
+        return
+    try:
+        os.killpg(pid, signal.SIGKILL) if group else os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
 
 
 def become(cmd):
@@ -297,6 +298,16 @@ def shell(cmd):
 def terminal(folder, program):
     """The command that opens a new terminal window in a folder and starts a program there."""
     return f"wt -d {quoted(folder)} {program}" if WINDOWS else f"kitty -d {quoted(folder)} {program}"
+
+
+def listens(port):
+    """Is there a program behind this port of this computer? Windows needs two seconds to say no, and a screen must not wait for that. A yes comes at once."""
+    import socket
+    try:
+        socket.create_connection(("127.0.0.1", port), 0.2).close()
+        return True
+    except OSError:
+        return False
 
 
 def memory():

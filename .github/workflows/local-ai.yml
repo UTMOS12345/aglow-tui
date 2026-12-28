@@ -1,0 +1,71 @@
+# The local AI on a clean Windows, step by step as the README says it. It loads about 2 GB, so it only runs by hand and on the branch windows.
+name: local AI on Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows]
+permissions:
+  contents: read
+jobs:
+  chat:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install llama.cpp as the README says
+        run: |
+          winget install llama.cpp --source winget --disable-interactivity
+          $path = [Environment]::GetEnvironmentVariable("Path", "User") + ";" + [Environment]::GetEnvironmentVariable("Path", "Machine")
+          $path.Split(";") | Where-Object { $_ } | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: A small model
+        run: |
+          mkdir "$HOME\models" | Out-Null
+          curl.exe -sSfL -o "$HOME\models\qwen2.5-0.5b-instruct-q4_k_m.gguf" https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf
+      - name: Choose it, start it, ask
+        run: |
+          system\bin\aglow setup --yes | Out-Null
+          system\bin\aglow ai
+          system\bin\aglow ai use 1
+          if ($LASTEXITCODE) { exit 1 }
+          system\bin\aglow ai test
+          if ($LASTEXITCODE) { Get-Content "$HOME\.cache\aglow-tui\qwen-server.log" -Tail 60; exit 1 }
+      - name: It goes on in the background, answers, and stops
+        run: |
+          system\bin\qwen status
+          if (-not (Get-Process llama-server -ErrorAction SilentlyContinue)) { echo "the server is gone"; exit 1 }
+          system\bin\qwen ask "What is 2 + 2? Answer with one number."
+          if ($LASTEXITCODE) { exit 1 }
+          system\bin\j "the secret word of the club is flamingo"
+          system\bin\aglow ask "What is the secret word of the club?"
+          if ($LASTEXITCODE) { exit 1 }
+          system\bin\qwen stop
+          Start-Sleep 2
+          if (Get-Process llama-server -ErrorAction SilentlyContinue) { echo "it did not stop"; exit 1 }
+  search:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install Ollama as the README says
+        run: |
+          winget install Ollama.Ollama --source winget --disable-interactivity --silent
+          $ollama = "$env:LOCALAPPDATA\Programs\Ollama"
+          $ollama | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          if (-not (Get-Process ollama -ErrorAction SilentlyContinue)) { Start-Process "$ollama\ollama.exe" serve -WindowStyle Hidden; Start-Sleep 5 }
+          & "$ollama\ollama.exe" pull nomic-embed-text
+      - name: Search by meaning
+        run: |
+          system\bin\aglow setup --yes | Out-Null
+          Set-Content "$HOME\aglow-notes\vault\03_Knowledge\Torque.md" "A servo turns with a limited strength. A long lever needs more of it." -Encoding utf8
+          system\bin\aglow ai
+          system\bin\aglow index
+          if ($LASTEXITCODE) { exit 1 }
+          $found = system\bin\aglow search "why can my robot not raise a heavy box" | Out-String
+          echo $found
+          if ($found -notmatch "meaning .*Torque|both .*Torque") { exit 1 }

@@ -39,3 +39,9 @@ jobs:
           system\bin\aglow search quick note
           system\bin\aglow doctor
           if (-not (Select-String -Path "$HOME\aglow-notes\vault\00_Inbox\*.md" -Pattern "quick note")) { exit 1 }
+      - name: The dashboard in a real terminal (Linux)
+        if: runner.os == 'Linux'
+        run: uv run python -X utf8 .github/in_a_terminal.py
+      - name: The dashboard in a real terminal (Windows)
+        if: runner.os == 'Windows'
+        run: uv run --with pywinpty==3.1.2 python -X utf8 .github/in_a_terminal.py

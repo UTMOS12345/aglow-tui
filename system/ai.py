@@ -59,6 +59,8 @@ def models():
 
 def ollama():
     """The models of Ollama, or None when it does not run."""
+    if not embed.available():
+        return None
     try:
         with urllib.request.urlopen(embed.OLLAMA + "/api/tags", timeout=3) as r:
             return [m["name"] for m in json.load(r)["models"]]
