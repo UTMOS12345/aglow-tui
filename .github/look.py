@@ -1,48 +1,54 @@
-"""For the time of the port only: how LaTeX and ImageMagick behave in the closed box of a real Windows."""
-import os, subprocess, sys, tempfile, time
+"""For the time of the port only: can LaTeX start in the closed box under a short device name?"""
+import ctypes, os, re, sys, tempfile, time
 from pathlib import Path
+from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "system"), str(ROOT / "system/plugins/convert/tests")]
 import pack, machine, winbox
-from aglow_plugin_convert import conv_export
-TEX = r"\documentclass{article}\begin{document}Hello $x^2$\end{document}"
-xe = machine.program("xelatex")
-print("xelatex:", xe, os.path.realpath(xe))
-bin = Path(os.path.realpath(xe)).parent
-def show(name, code, text, n=1400):
-    print(f"\n#### {name}: {code} {(code or 0) & 0xFFFFFFFF:#x}\n{text.strip()[-n:]}")
-with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-    (Path(tmp) / "a.tex").write_text(TEX)
-    r = subprocess.run([xe, "-interaction=nonstopmode", "a.tex"], cwd=tmp, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    show("outside", r.returncode, r.stdout + r.stderr, 500)
-for name, cmd, env in (("version", ["xelatex", "--version"], {}), ("kpsewhich fmt", ["kpsewhich", "-engine=xetex", "xelatex.fmt"], {}),
-                       ("kpsewhich root", ["kpsewhich", "-var-value=TEXMFROOT"], {}), ("kpsewhich sysvar", ["kpsewhich", "-var-value=TEXMFSYSVAR"], {}),
-                       ("kpsewhich cls", ["kpsewhich", "article.cls"], {}), ("as it is", ["xelatex", "-interaction=nonstopmode", "a.tex"], {}),
-                       ("no pdf", ["xelatex", "-no-pdf", "-interaction=nonstopmode", "a.tex"], {}),
-                       ("pdflatex", ["pdflatex", "-interaction=nonstopmode", "a.tex"], {}),
-                       ("without TEXMFVAR", ["xelatex", "-interaction=nonstopmode", "a.tex"], {"TEXMFVAR": None}),
-                       ("nothing set", ["xelatex", "-interaction=nonstopmode", "a.tex"], {"TEXMFVAR": None, "openin_any": None, "openout_any": None, "OSFONTDIR": None}),
-                       ("one process less strict", ["xelatex", "-interaction=nonstopmode", "a.tex"], {"processes": 30})):
+TEX = r"\documentclass{article}\usepackage{fontspec}\setmainfont{pala}[Extension=.ttf]\begin{document}Hello $x^2$\end{document}"
+xe = Path(os.path.realpath(machine.program("xelatex")))
+tree = xe.parents[2]
+winbox.allow_program(xe)
+k = ctypes.WinDLL("kernel32", use_last_error=True)
+def define(name):
+    ok = k.DefineDosDeviceW(ctypes.c_uint32(1 | 8), name, "\\??\\" + str(tree))
+    print("define", name, ok, ctypes.get_last_error() if not ok else "")
+define("AglowTeX"), define("Q:")
+def run(name, cmd, called=None, processes=8, env=None, files={}):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, tempfile.TemporaryFile() as said:
         (Path(tmp) / "a.tex").write_text(TEX)
-        e = {"openin_any": "p", "openout_any": "p", "shell_escape": "f", "max_print_line": "2000", "TEXMFVAR": "texmf-var", "OSFONTDIR": r"C:\Windows\Fonts"}
-        n = env.pop("processes", 8)
-        e = {k: v for k, v in {**e, **env}.items() if v}
-        t = time.time()
+        for f, t in files.items():
+            (Path(tmp) / f).write_text(t)
+        real, t = winbox.subprocess.list2cmdline, time.time()
         try:
-            code = winbox.run([winbox.allow_program(str(bin / (cmd[0] + ".exe"))), *cmd[1:]], tmp, stdout=said, stderr=said, seconds=60, memory=4096, disk=400_000_000, processes=n, env=e)
+            with mock.patch.object(winbox.subprocess, "list2cmdline", lambda c: real([called or c[0], *list(c)[1:]])):
+                code = winbox.run(cmd, tmp, stdout=said, stderr=said, seconds=60, memory=4096, disk=400_000_000, processes=processes, env=env)
         except Exception as x:
             code = -1; said.write(repr(x).encode())
         said.seek(0)
-        show(f"{name} ({time.time() - t:.1f} s) {sorted(p.name for p in Path(tmp).iterdir())}", code, said.read().decode("utf-8", "replace"))
-        log = Path(tmp) / "a.log"
-        if log.is_file() and code: print("LOG", log.read_text("utf-8", "replace")[-800:])
-m = machine.program("magick")
-print("\nmagick:", m)
-def im(*a, env=None):
-    r = subprocess.run([m, *a], capture_output=True, text=True, env={**os.environ, **(env or {})})
-    return (r.stdout + r.stderr).strip()
-for way in ("Divide_Src", "Divide_Dst", "DivideSrc", "DivideDst"):
-    print(way, im("xc:gray(25%)", "xc:gray(50%)", "-compose", way, "-composite", "-format", "%[fx:mean]", "info:"),
-          im("-size", "50x50", "xc:gray(25%)", "xc:gray(50%)", "-compose", way, "-composite", "-format", "%[fx:mean]", "info:", env={"MAGICK_OCL_DEVICE": "OFF"}),
-          im("-size", "50x50", "xc:gray(25%)", "(", "xc:gray(50%)", ")", "-compose", way, "-composite", "-format", "%[fx:mean]", "info:"))
+        print(f"\n#### {name} ({time.time() - t:.1f} s) {code} {code & 0xFFFFFFFF:#x} {sorted(p.name for p in Path(tmp).iterdir())}\n{said.read().decode('utf-8', 'replace').strip()[-900:]}")
+python, _ = winbox.allow_python()
+run("what the box sees", [python, "-I", "-S", "-B", "-X", "utf8", "see.py"], processes=1, files={"see.py": r'''
+import os
+for p in (r"\\.\AglowTeX" + "\\", r"\\.\AglowTeX\bin", r"\\.\AglowTeX\bin\windows\xelatex.exe", "Q:\\", r"Q:\bin", "C:\\", r"C:\Users"):
+    for what in (os.listdir, os.stat):
+        try:
+            r = what(p); print("ok  ", what.__name__, p, len(r))
+        except OSError as e:
+            print("no  ", what.__name__, p, e.winerror)
+'''})
+base = {"openin_any": "p", "openout_any": "p", "shell_escape": "f", "max_print_line": "2000", "TEXMFVAR": "texmf-var", "OSFONTDIR": r"C:\Windows\Fonts"}
+sys32 = r"C:\Windows\System32;C:\Windows"
+slash = str(tree).replace("\\", "/")
+words = ["-interaction=nonstopmode", "a.tex"]
+for label, top in (("device", r"\\.\AglowTeX"), ("drive", "Q:")):
+    exe = top + r"\bin\windows\xelatex.exe"
+    path = {**base, "PATH": top + r"\bin\windows;" + sys32}
+    real = {**path, "TEXMFROOT": slash, "TEXMFCNF": slash + "/texmf-dist/web2c"}
+    run(f"{label}: kpsewhich", [str(xe.parent / "kpsewhich.exe"), "-engine=xetex", "xelatex.fmt", "article.cls"], called=top + r"\bin\windows\kpsewhich.exe", env=path)
+    run(f"{label}: named so only", [str(xe), *words], called=exe, env=path)
+    run(f"{label}: named so, tree by its real path", [str(xe), *words], called=exe, env=real)
+    run(f"{label}: started so", [exe, *words], env=path)
+    run(f"{label}: started so, tree by its real path", [exe, *words], env=real)
+for name in ("AglowTeX", "Q:"):
+    print("remove", name, k.DefineDosDeviceW(ctypes.c_uint32(1 | 2 | 4 | 8), name, "\\??\\" + str(tree)))

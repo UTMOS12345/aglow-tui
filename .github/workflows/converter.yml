@@ -3,7 +3,7 @@ name: converter on Windows
 on:
   workflow_dispatch:
   push:
-    paths: ["system/plugins/convert/**", "system/winbox.py", "system/test_winbox.py", "system/machine.py", "pyproject.toml", ".github/workflows/converter.yml"]
+    paths: ["system/plugins/convert/**", "system/winbox.py", "system/test_winbox.py", "system/machine.py", "pyproject.toml", ".github/*.py", ".github/workflows/converter.yml"]
 permissions:
   contents: read
 jobs:
