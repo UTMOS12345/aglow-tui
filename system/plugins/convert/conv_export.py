@@ -925,7 +925,7 @@ def windows_sandbox(cmd, work, timeout):
 
 def svg_command(file, out, side=2400):
     """ImageMagick draws an SVG itself on Windows, where rsvg-convert is not to be had."""
-    return ["magick", "-background", "none", "-density", "200", f"svg:{file}", "-strip", "-resize", f"{side}x{side}", f"png:{out}"]
+    return ["magick", "-background", "none", "-density", "200", f"svg:{file}", "-strip", "-resize", f"{side}x{side}", "-depth", "8", f"png:{out}"]
 
 
 def is_image(data):
@@ -997,7 +997,8 @@ class Pictures:
         return self.store(data, stem)
 
     def store(self, data, stem):
-        """A fresh copy without metadata (photos carry GPS data), turned upright, in a format LaTeX reads."""
+        """A fresh copy without metadata (photos carry GPS data), turned upright, in a format LaTeX reads.
+        (8 bits for a colour: from a transparent PNG with 16 bits LaTeX makes a picture with holes, and says nothing.)"""
         base = cc.slug(stem)
         name = next(n for n in (base, *(f"{base}-{k}" for k in range(2, 999))) if n not in self.names)
         folder = self.work / self.folder
@@ -1013,10 +1014,11 @@ class Pictures:
             cmd = ["rsvg-convert", "-f", "pdf", "-o", out, "picture.in"]
         else:
             cmd = ["magick", "picture.in[0]", "-auto-orient", "-strip", "-resize", "2400x3200>",
-                   *(["-quality", "90"] if jpg else []), out]
+                   *(["-quality", "90"] if jpg else ["-depth", "8"]), out]
         code, _ = sandbox(cmd, self.work)
         target = self.work / out
-        if code == 127 and data[:4] in (b"\x89PNG", b"\xff\xd8\xff\xe0"):
+        holes = data.startswith(b"\x89PNG") and data[24:26] in (b"\x10\x04", b"\x10\x06")
+        if code == 127 and data[:4] in (b"\x89PNG", b"\xff\xd8\xff\xe0") and not holes:
             target.write_bytes(data)             # no ImageMagick: the original will do
         (self.work / "picture.in").unlink()
         if not target.is_file() or not target.stat().st_size:

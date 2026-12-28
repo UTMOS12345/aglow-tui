@@ -25,6 +25,9 @@ $endif$
 
 % ---------- fonts (all installed here; on another computer change the names) ----------
 \setmainfont{$mainfont$}$if(mainoptions)$[$mainoptions$]$endif$
+$if(mainoptions)$
+\XeTeXgenerateactualtext=1   % Palatino of Windows has one sign for two hyphens: searching and copying need the real text
+$endif$
 \setmonofont{$monofont$}[Scale=0.82$if(monooptions)$,$monooptions$$endif$]
 \newfontfamily\symbolfont{$symbolfont$}[Scale=0.86$if(symboloptions)$,$symboloptions$$endif$]
 \setmathfont{texgyrepagella-math.otf}

@@ -462,6 +462,21 @@ class ToPdf(Files):
                                capture_output=True, timeout=120)
         self.assertEqual(again.returncode, 0, "the .tex must compile on its own in the output folder")
 
+    @unittest.skipUnless(machine.installed("magick") and machine.installed("pdftoppm"), "needs ImageMagick and pdftoppm")
+    def test_a_transparent_picture_with_16_bits_has_no_holes(self):
+        """The finished page is looked at: LaTeX says nothing when it breaks a picture. (A ball with soft edges: from a simple one ImageMagick
+        makes a small file by itself.)"""
+        subprocess.run([machine.tool("magick"), "-size", "600x300", "gradient:#2060c0-#4080ff", "(", "-size", "600x300", "xc:black", "-fill", "white",
+                        "-draw", "circle 300,150 300,40", "-blur", "0x3", ")", "-alpha", "off", "-compose", "CopyOpacity", "-composite",
+                        "-depth", "16", f"png64:{self.vault / 'deep.png'}"], check=True)
+        self.assertEqual((self.vault / "deep.png").read_bytes()[24:26], b"\x10\x06")
+        r, _ = self.pdf("x\n\n![[deep.png|300]]")
+        self.assertEqual(r["warnings"], [])
+        page = subprocess.run([machine.tool("pdftoppm"), "-r", "72", "-singlefile", r["pdf"], str(self.out / "page")], check=True) and (self.out / "page.ppm").read_bytes()
+        dots = page[len(page) % 3:]
+        blue = sum(dots[i + 2] > 150 and dots[i] < 90 for i in range(0, len(dots), 3))
+        self.assertAlmostEqual(blue / (3.1416 * (110 * 300 / 600 * 0.75) ** 2), 1, delta=0.15)      # the ball: 110 of 600 points, shown 300 px wide
+
     def test_bad_formulas_become_code(self):
         r, text = self.pdf("ok $a$\n\nbad $\\nosuchcommand{x}$ here\n\n$$\n\\frac{a}{\\alsobad}\n$$\n\nend $\\input{x}$")
         self.assertEqual(len([w for w in r["warnings"] if "shown as code" in w]), 3, r["warnings"])

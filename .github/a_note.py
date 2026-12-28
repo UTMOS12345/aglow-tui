@@ -57,4 +57,11 @@ text = subprocess.run([machine.tool("pdftotext"), "-layout", r["pdf"] or "none",
 print(text)
 lost = [w for w in ("bold", "code → x", "Привет", "oʻzbek".replace("ʻ", "‘"), "你好", "hello", "to do") if w not in text]
 print("missing in the PDF:", lost)
-sys.exit(bool(lost or r["warnings"] or maths["stdout"].strip() != "9"))
+blue = 0                                                    # the ball of the drawing on the finished page
+if r["pdf"]:
+    subprocess.run([machine.tool("pdftoppm"), "-r", "72", "-singlefile", r["pdf"], str(out / "page")], check=True)
+    page = (out / "page.ppm").read_bytes()
+    dots = page[len(page) % 3:]
+    blue = sum(abs(dots[i] - 70) + abs(dots[i + 1] - 130) + abs(dots[i + 2] - 180) < 30 for i in range(0, len(dots) - 2, 3))
+print("blue dots of the drawing:", blue)
+sys.exit(bool(lost or blue < 1000 or r["warnings"] or maths["stdout"].strip() != "9"))
