@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Tests for conv_export.py. Everything runs in a temp folder; parts that need pandoc/xelatex are skipped without them."""
 
-import os
 import base64
+import contextlib
+import os
 import re
 import shutil
 import subprocess
@@ -400,6 +401,43 @@ class ToTex(Files):
 
 
 @unittest.skipUnless(HAVE["pandoc"] and HAVE["xelatex"] and BOX and machine.installed("pdftotext"), "needs xelatex")
+class WindowsSandbox(unittest.TestCase):
+    """What is started in the closed box of Windows. The box itself has its own tests (test_winbox.py)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tree = Path(tmp.name).resolve()
+
+    def start(self, *path):
+        """(the command, its environment, the folders that got a short name) of a program that stands at this place in self.tree."""
+        import winbox
+        got, names = [], []
+
+        @contextlib.contextmanager
+        def short_name(folder):
+            names.append(folder)
+            yield r"\\.\Aglow-1"
+        program = self.tree.joinpath(*path)
+        with mock.patch.object(winbox, "run", lambda cmd, work, **more: got.append((cmd, more["env"])) or 0), mock.patch.object(winbox, "short_name", short_name), \
+                mock.patch.object(winbox, "allow_program", lambda p: Path(p)), mock.patch.object(machine, "program", return_value=str(program)):
+            self.assertEqual(ce.windows_sandbox([program.stem, "a.tex"], self.tree, 9), (0, ""))
+        return (*got[0], names)
+
+    def test_latex_starts_under_a_short_name(self):
+        (self.tree / "texmf-dist/web2c").mkdir(parents=True)
+        (self.tree / "texmf-dist/web2c/texmf.cnf").touch()
+        cmd, env, names = self.start("bin", "windows", "xelatex.exe")
+        root = self.tree.as_posix()
+        self.assertEqual((cmd, names), ([r"\\.\Aglow-1\bin\windows\xelatex.exe", "a.tex"], [self.tree]))
+        self.assertEqual((env["TEXMFROOT"], env["TEXMFCNF"], env["shell_escape"]), (root, f"{root};{root}/texmf-dist/web2c", "f"))
+
+    def test_other_programs_start_as_they_are(self):
+        cmd, env, names = self.start("Pandoc", "pandoc.exe")
+        self.assertEqual((cmd, names), ([self.tree / "Pandoc/pandoc.exe", "a.tex"], []))
+        self.assertNotIn("TEXMFROOT", env)
+
+
 class ToPdf(Files):
     def pdf(self, text, **kw):
         r = ce.export(self.note(text), self.out, **kw)

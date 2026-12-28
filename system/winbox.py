@@ -112,6 +112,7 @@ def _dll():
             (k, "WaitForSingleObject", c_uint32, (c_void_p, c_uint32)),
             (k, "GetExitCodeProcess", c_int32, (c_void_p, POINTER(c_uint32))),
             (k, "CloseHandle", c_int32, (c_void_p,)),
+            (k, "DefineDosDeviceW", c_int32, (c_uint32, c_wchar_p, c_wchar_p)),
             (a, "GetFileSecurityW", c_int32, (c_wchar_p, c_uint32, c_void_p, c_uint32, POINTER(c_uint32))),
             (a, "GetLengthSid", c_uint32, (c_void_p,)),
             (a, "FreeSid", c_void_p, (c_void_p,)),
@@ -180,6 +181,22 @@ def allow_program(program):
     program = Path(os.path.realpath(program))
     allow(program.parent.parent.parent if program.parent.parent.name.lower() == "bin" else program.parent, program)
     return program
+
+
+@contextlib.contextmanager
+def short_name(folder):
+    r"""A second name for a folder, like \\.\Aglow-1a2b3c, as long as it is needed. LaTeX looks at every folder on the way to itself when it starts,
+    from C:\ on, and the box can't see those; under this name there are none. It gives no rights: Windows asks the folder itself, as always.
+    It is no drive letter, so nobody sees it, and a normal user may make one."""
+    folder = os.path.realpath(folder)
+    name = "Aglow-" + hashlib.sha256(folder.lower().encode()).hexdigest()[:12]
+    target = "\\??\\" + ("UNC" + folder[1:] if folder.startswith("\\\\") else folder)
+    k = _dll()[0]
+    _must(k.DefineDosDeviceW(1 | 8, name, target), f"short name for {folder}")                 # 1 = the target as it is written, 8 = tell no other program
+    try:
+        yield "\\\\.\\" + name
+    finally:
+        k.DefineDosDeviceW(1 | 2 | 4 | 8, name, target)                                          # 2 | 4 = remove exactly this one
 
 
 def interpreter(venv_python=None):

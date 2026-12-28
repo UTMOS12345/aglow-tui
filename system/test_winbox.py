@@ -174,6 +174,26 @@ class BoxTest(unittest.TestCase):
         self.refused("import os, sys\nos.remove(sys.argv[1])", self.python.parent / "LICENSE.txt", error="Error")
         self.refused("import winreg\nwinreg.CreateKey(winreg.HKEY_CURRENT_USER, r'Software\\aglow-box-was-here')")
 
+    def test_a_short_name_gives_no_rights(self):
+        """The name that LaTeX starts under: what the box may do in a folder stays the same."""
+        see = "import os, sys\nprint('python.exe' in [x.lower() for x in os.listdir(sys.argv[1])])"
+        with winbox.short_name(self.python.parent) as name:
+            with winbox.short_name(self.python.parent) as same:                    # two notes at the same time
+                self.assertEqual(name, same)
+            self.assertEqual(self.box(see, name + "\\"), (0, "True\n"))
+            self.refused("import sys\nopen(sys.argv[1], 'w')", name + r"\aglow-box-was-here.txt")
+            self.refused("import os, sys\nos.remove(sys.argv[1])", name + r"\LICENSE.txt", error="Error")
+            self.assertFalse((self.python.parent / "aglow-box-was-here.txt").exists())
+            for up in (r"\..", r"\..\..", r"\Lib\..\.."):                       # not out of the folder either
+                result, said = self.box("import os, sys\nprint(os.path.samefile(sys.argv[1], sys.argv[2] + chr(92)))", name + up, name)
+                self.assertIn((result, said), ((0, "True\n"), (1, said)), said)
+        self.refused(see, name + "\\", error="Error")                              # gone
+        (self.tmp / "secret.txt").write_text("secret", encoding="utf-8")
+        with winbox.short_name(self.tmp) as name:
+            self.assertTrue(os.path.isfile(name + r"\secret.txt"))
+            self.refused("import os, sys\nprint(os.listdir(sys.argv[1]))", name + "\\")
+            self.refused("import sys\nprint(open(sys.argv[1]).read())", name + r"\secret.txt")
+
     def test_no_way_out_over_a_link(self):
         """A link in the work folder must not lead Aglow or the box to a file outside."""
         secret = self.tmp / "secret.txt"

@@ -15,6 +15,7 @@ The .md is only read. export() never raises: problems end up in "warnings".
 import argparse
 import base64
 import binascii
+import contextlib
 import functools
 import os
 import re
@@ -905,8 +906,14 @@ def windows_sandbox(cmd, work, timeout):
             return 127, f"{cmd[0]} is not installed (aglow convert install)"
         env = {"openin_any": "p", "openout_any": "p", "shell_escape": "f", "max_print_line": "2000", "TEXMFVAR": "texmf-var",
                "OSFONTDIR": os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "Fonts")}
-        with tempfile.TemporaryFile() as said:
-            code = winbox.run([winbox.allow_program(program), *cmd[1:]], work, stdout=said, stderr=said, seconds=timeout, memory=4096,
+        program = winbox.allow_program(program)
+        tree = Path(*program.parts[:-3])                               # …/TinyTeX/bin/windows/xelatex.exe
+        latex = (tree / "texmf-dist/web2c/texmf.cnf").is_file()
+        with tempfile.TemporaryFile() as said, winbox.short_name(tree) if latex else contextlib.nullcontext() as name:
+            if latex:                                                  # it starts under a short name, and its own files keep their real one
+                program, root = "\\".join((name, *program.parts[-3:])), tree.as_posix()
+                env |= {"TEXMFROOT": root, "TEXMFCNF": f"{root};{root}/texmf-dist/web2c"}
+            code = winbox.run([program, *cmd[1:]], work, stdout=said, stderr=said, seconds=timeout, memory=4096,
                               disk=400_000_000, processes=8, env=env)
             said.seek(0)
             return code, said.read(20_000_000).decode("utf-8", "replace").replace("\r\n", "\n")
