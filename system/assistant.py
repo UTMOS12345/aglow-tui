@@ -29,6 +29,7 @@ import aglow     # noqa: E402
 import bridge    # noqa: E402
 import claude    # noqa: E402
 import control   # noqa: E402
+import plugins   # noqa: E402
 import qwen      # noqa: E402
 import recall    # noqa: E402
 import selfcode  # noqa: E402
@@ -83,7 +84,7 @@ SYSTEM = """You are Aglow, the user's personal agent inside a terminal command c
 """ + RULES + """
 
 TOOLS
-- look = the live state (today, a day, ib, cards, inbox, projects …). recall = search the second brain. read_file = a whole note, or one section of it.
+- look = the live state (today, a day, cards, inbox, projects …). recall = search the second brain. read_file = a whole note, or one section of it.
 - In front of each message stands a line in [ ] with the time and his current block. Passages in <found> were searched by code: use what fits, ignore the rest.
 - recall gives whole passages, so answer from them. Search again with other words only if they don't fit.
 - What he really did stands in his work log (look work). When he starts or ends a block, use work; at the end ask one short question if he did not say it: what did you do,
@@ -121,7 +122,7 @@ ASK_CLAUDE = {"name": "ask_claude", "description": ("Hand a hard task to Claude 
               "parameters": {"type": "object", "properties": {
                   "task": {"type": "string", "description": "precise, self-contained task"},
                   "mode": {"type": "string", "enum": ["ask", "edit"]}}, "required": ["task"]}}
-TOOLS = control.TOOLS + [ASK_CLAUDE]
+TOOLS = control.tools() + [ASK_CLAUDE]
 CODE_TOOLS = [
     {"name": "write_file", "description": "Create or overwrite a file in the work folder with the full content.",
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
@@ -134,7 +135,7 @@ CODE_TOOLS = [
      "parameters": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}},
 ]
 AUTO_OK = {"write_file", "edit_file", "run_command"}  # /auto approves these (work folder only, sandboxed)
-FOR_CLAUDE = [t for t in control.TOOLS if t["name"] not in ("read_file", "list_dir", "grep", "plan", "aglow_code")]  # it has its own file tools
+FOR_CLAUDE = [t for t in control.tools() if t["name"] not in ("read_file", "list_dir", "grep", "plan", "aglow_code")]  # it has its own file tools
 
 DEADLINE = re.compile(r"\bdeadlines?\b|\bdue\b|\bhow (long|many (days|weeks))\b|\b(days|weeks|time) left\b|\bwhen is\b|дедлайн|сколько дней", re.I)
 LEARNING = re.compile(r"\b(solve|solution|prove|proof|derive|derivation|calculate|why (is|are|does|do|did|can|must|would)|how (does|do|would)|explain|what happens)\b|реши|докажи|почему", re.I)
@@ -326,7 +327,8 @@ class Assistant:
             monday = today - timedelta(days=today.weekday())
             return (f"Look back at my week: what moved forward, what got stuck and the likely reason, from the facts below only. Then the next 14 days: is something at risk? "
                     f"End with one question that helps me choose at most 3 goals for next week.\n\n<week>\n{c.see_history({'since': monday.isoformat()})}\n</week>\n"
-                    f"<deadlines>\n{c.see_deadlines({'n': 8})}\n</deadlines>\n<projects>\n{c.see_projects({})}\n</projects>\n<ib>\n{c.see_ib({})}\n</ib>")
+                    f"<deadlines>\n{c.see_deadlines({'n': 8})}\n</deadlines>\n<projects>\n{c.see_projects({})}\n</projects>"
+                    + "".join(f"\n<{p.name}>\n{chr(10).join(lines)}\n</{p.name}>" for p, lines in plugins.current().lines("week", monday) if lines))
         raise Refused(f"no routine {name}")
 
     # ---------- memory ----------
@@ -944,7 +946,7 @@ class Assistant:
             if len(out) > OUT_LIMIT:  # keep the end: errors and test summaries live there
                 out = "… (start cut)\n" + out[-OUT_LIMIT:]
             return f"exit code {r.returncode}\n{out}"
-        busy = control.WAITS.get(a.get("action"))
+        busy = control.waits(a.get("action"))
         if busy and self.emit:
             self.emit(("doing", busy))
         result = self.control.run(name, a)

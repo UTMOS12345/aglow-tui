@@ -17,6 +17,7 @@ import aglow  # noqa: E402
 import memory  # noqa: E402
 import work  # noqa: E402
 import night  # noqa: E402
+import plugins  # noqa: E402
 import qwen  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
@@ -53,7 +54,7 @@ def check_vault_folders(cfg):
 def check_qwen_model():
     if Path(qwen.MODEL).exists():
         return [Check("ok", "qwen model", str(qwen.MODEL))]
-    return [Check("fail", "qwen model", f"missing: {qwen.MODEL}")]
+    return [Check("warn", "qwen model", f"missing: {qwen.MODEL}")]
 
 
 def check_programs():
@@ -84,6 +85,17 @@ def check_tui_config():
     if missing:
         return [Check("fail", "tui config", "missing keys: " + ", ".join(missing))]
     return [Check("ok", "tui config", str(path))]
+
+
+def check_plugins():
+    """What is on, what is broken, and what the plugins say about themselves."""
+    reg = plugins.current()
+    reg.loaded()
+    checks = [Check("ok", "plugins", ", ".join(reg.on) or "none is on (aglow plugin list)")]
+    checks += [Check("warn", f"vault {v.name}", f"missing: {v.folder}") for v in reg.vaults if not v.folder.is_dir()]
+    for p, found in reg.call("check"):
+        checks += [Check("warn", f"plugin {p.name}", x) for x in found or []]
+    return checks + [Check("warn", f"plugin {n}", why) for n, why in reg.problems.items()]
 
 
 def check_night():
@@ -122,6 +134,7 @@ def run_checks(cfg):
                      ("programs", check_programs),
                      ("qwen server", check_qwen_server),
                      ("tui config", check_tui_config),
+                     ("plugins", check_plugins),
                      ("night shift", check_night),
                      ("memory", lambda: check_memory(cfg)), ("work log", lambda: check_work(cfg))]:
         try:

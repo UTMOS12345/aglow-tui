@@ -594,7 +594,7 @@ class LoopTests(unittest.TestCase):
         self.assertNotIn("do NOT explain", self.sent[-1][-1]["content"])
 
     def test_same_call_twice_is_stopped(self):
-        again = call("look", what="ib")
+        again = call("look", what="projects")
         events = self.turn("look", [again], [again], "ok")
         self.assertIn("already did exactly this", events[1][3])
         events = self.turn("x", [call("look", what="inbox")], [call("inbox", action="tick", item="tape")], [call("look", what="inbox")], "ok")

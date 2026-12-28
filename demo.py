@@ -71,6 +71,17 @@ def build(home, today=None):
     }
     for title, body in notes.items():
         write(f"vault/03_Knowledge/{title}.md", f"---\ntags: [demo]\n---\n# {title}\n\n{body}\n")
+
+    # two plugins: the school screen, and a second folder of notes that needs no code
+    write("telescope/Mirror.md", "# Mirror\n\nA parabolic mirror brings parallel light to one point: the focus.\n")
+    settings = home / ".config/aglow-tui"
+    (settings / "plugins/telescope").mkdir(parents=True, exist_ok=True)
+    (settings / "config.toml").write_text('[plugins]\non = ["ib", "telescope"]\n', encoding="utf-8")
+    (settings / "plugins/telescope/plugin.toml").write_text(
+        'title = "Telescope"\nabout = "notes of the astronomy club"\napi = 1\n\n[vault]\nfolder = "~/aglow-notes/telescope"\n', encoding="utf-8")
+    (home / "tui.json").write_text(json.dumps({"dashboard": {"split": "columns", "groups": [
+        {"size": 4, "panels": [{"name": "schedule", "size": 4}, {"name": "maker", "size": 4}]},
+        {"size": 4, "panels": [{"name": "countdown", "size": 4}, {"name": "ib", "size": 4}]}]}}), encoding="utf-8")
     return home
 
 

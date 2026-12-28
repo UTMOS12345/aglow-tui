@@ -27,19 +27,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aglow   # noqa: E402
 import memory  # noqa: E402
+import plugins  # noqa: E402
 
 OPTIONS = {
     "fixed": ["prayer", "breakfast", "lunch", "dinner", "sleep",
               "wake", "gym", "workout", "reflection", "review"],
     "rest": ["walk", "break", "rest"],
     "flex": ["flex", "free"],
-    "cut_first": ["flex", "rest", "Other", "CS", "IB", "Engineering", "Physics", "Main"],
+    "cut_first": ["flex", "rest", "Other", "CS", "Engineering", "Physics", "Main"],
     "areas": {},       # name -> words in a block's label; empty = AREAS below
     "piece": 25,       # no part of a split block is shorter (minutes)
     "shortest": 40,    # work is not shortened below this: then it is better cut
 }
-SOURCES = {"main": "Main", "skills": "Engineering", "physics": "Physics", "ib": "IB"}
-AREAS = {"Main": r"main", "Physics": r"physics", "Engineering": r"engineering|skills", "CS": r"cs|code|coding", "IB": r"ib|homework"}
+SOURCES = {"main": "Main", "skills": "Engineering", "physics": "Physics"}
+AREAS = {"Main": r"main", "Physics": r"physics", "Engineering": r"engineering|skills", "CS": r"cs|code|coding"}
 RESULTS = {"done": "done", "part": "partly", "no": "not done"}
 BOX = {"done": "[x]", "part": "[/]", "no": "[-]"}
 DAY = 24 * 60
@@ -49,7 +50,13 @@ DAY = 24 * 60
 
 def options(cfg):
     opt = {**OPTIONS, **cfg.get("work", {})}
-    return {**opt, "areas": opt["areas"] or AREAS}
+    extra = {s.area: s.words for _, s in plugins.current().parts("source").values() if s.words}
+    return {**opt, "areas": {**extra, **(opt["areas"] or AREAS)}}
+
+
+def sources():
+    """{what a block shows by itself: the area its hours count for}"""
+    return {**{n: s.area for n, (_, s) in plugins.current().parts("source").items()}, **SOURCES}
 
 
 def has(words, text):
@@ -59,8 +66,8 @@ def has(words, text):
 def kind(b, opt):
     """(fixed | flex | rest | work, area). A block with a source is always work."""
     label = b["label"]
-    if b.get("source") in SOURCES:
-        return "work", SOURCES[b["source"]]
+    if b.get("source") and (area := sources().get(b["source"])):
+        return "work", area
     if re.match(rf"\W*(?:{'|'.join(map(re.escape, opt['flex']))})\b", label, re.I):
         return "flex", "flex"
     if has(opt["fixed"], label):

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Aglow TUI — black & white command centre.
 
-Views:  1 dash · 2 schedule · 3 deadlines · 4 maker · 5 ib · 6 agents (live) · 7 inbox · 8 shortcuts · 9 chat · 0 calendar · - notes · = memory
+Views:  1 dash · 2 schedule · 3 deadlines · 4 maker · 5 the first plugin · 6 agents (live) · 7 inbox · 8 shortcuts · 9 chat · 0 calendar · - notes · = memory
 Global: space shortcut menu · / brain search · c capture · r refresh · s qwen on/off · h Home.md · ? help · q quit
 Work:   b start the block of now, or end it (done / partly / not, then did · stuck · next) · i one line into the log
         l late: a new plan for the rest of today (you see it first) · j diary, in the evening
@@ -12,7 +12,6 @@ Plates: x tick/untick · a add · d delete · enter open/run   (where it makes s
 Sched:  enter start or end the chosen block (one that is over: write it down) · x only tick it · m today's must-do ★
         u take the last line of the log back (also a new plan) · v list/blocks format · t 24 h / 12 h clock
 Cal:    arrows move the day · , . month back/forward · g today   (★ starred deadline, • deadline, ◦ redo problem)
-IB:     u update from ManageBac (about 2 min) · l show/hide old late tasks   (weight = the whole category · aim = average needed from now on)
 Notes:  enter preview · o Obsidian · p PDF · a approve · e other folder · r write again · u public vault · d drop · n convert now
 Memory: enter start today's review (on a question without an answer: write it) · a new card · p new redo problem · e write/rewrite the answer
         s one subject only (list and review), again = the next one · k Qwen checks new answers · o the file in Obsidian
@@ -54,6 +53,8 @@ import worker  # noqa: E402
 import assistant  # noqa: E402
 import control  # noqa: E402
 import night  # noqa: E402
+import plugins  # noqa: E402
+from plate import Plate, mono  # noqa: E402
 import search  # noqa: E402
 import calview  # noqa: E402
 import dashlayout as dl  # noqa: E402
@@ -79,7 +80,7 @@ DEFAULTS = {
         {"start": "08:00", "end": "11:00", "label": "Main", "source": "main"},
         {"start": "11:00", "end": "12:00", "label": "Break · lunch", "source": ""},
         {"start": "12:00", "end": "14:00", "label": "Skills", "source": "skills"},
-        {"start": "14:00", "end": "15:30", "label": "School", "source": "ib"},
+        {"start": "14:00", "end": "15:30", "label": "School", "source": ""},
         {"start": "15:30", "end": "19:00", "label": "Free", "source": ""},
         {"start": "19:30", "end": "20:15", "label": "Study", "source": "physics"},
         {"start": "21:45", "end": "22:15", "label": "Log + reflection", "source": ""},
@@ -123,14 +124,6 @@ def load_json(path, default):
 def save_json(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     aglow.write_safe(path, json.dumps(data, indent=2, ensure_ascii=False))
-
-
-EMOJI = re.compile("[\U0001F000-\U0001FFFF\u2600-\u27BF\u2B00-\u2BFF\u2300-\u23FF\uFE0F\u200D]")
-
-
-def mono(s):
-    """Remove colour emoji so everything stays black and white."""
-    return re.sub(r"\s{2,}", " ", EMOJI.sub("", s)).strip()
 
 
 def hm(s):
@@ -311,7 +304,7 @@ class PanelScreen(ModalScreen):
         t = self.query_one(DataTable)
         t.add_columns("Panel", "Shows")
         for name in self.panels:
-            t.add_row(Text(name, style="bold"), PLATES[name].ABOUT, key=name)
+            t.add_row(Text(name, style="bold"), self.app.plates[name].ABOUT, key=name)
         t.focus()
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
@@ -322,37 +315,6 @@ class PanelScreen(ModalScreen):
 
 
 # ───────────────────────── plates ─────────────────────────
-
-class Plate(Vertical):
-    """A panel that can sit on the dashboard or fill a whole view."""
-    TITLE = "plate"
-    ABOUT = ""       # one line for the list of panels
-    panel = ""       # its name in the dashboard layout; empty in a full view
-    can_focus = False
-
-    def compose(self) -> ComposeResult:
-        yield Label(f"┤ {self.TITLE} ├", classes="plate-title")
-        yield from self.body()
-
-    def body(self):
-        yield Static()
-
-    def on_mount(self) -> None:
-        self.reload()
-
-    def reload(self) -> None:
-        pass
-
-    @property
-    def table(self) -> DataTable:
-        return self.query_one(DataTable)
-
-    def cursor_key(self):
-        t = self.table
-        if t.row_count == 0:
-            return None
-        return t.coordinate_to_cell_key(t.cursor_coordinate).row_key.value
-
 
 def plan_detail(cfg, source, today, rest=False):
     """What the plans say about a block today."""
@@ -367,9 +329,8 @@ def plan_detail(cfg, source, today, rest=False):
     if source == "physics":
         p = aglow.read_physics_today(cfg, today)
         return f"{p['do']} (week {p['week']}, {p['topic']})" if p else "—"
-    if source == "ib":
-        ib = aglow.read_ib(cfg, today)
-        return aglow.ib_next(ib) if ib else "IB data not found"
+    if source in plugins.current().names("source"):
+        return plugins.current().task(source, today)
     return ""
 
 
@@ -502,7 +463,7 @@ class SchedulePlate(Plate):
                 return
             if not r["label"]:
                 return
-            src = r["source"] if r["source"] in ("main", "skills", "physics", "ib") else ""
+            src = r["source"] if r["source"] in control.sources() else ""
             self.app.read_schedule()
             aglow.day_schedule(self.app.conf).append({"start": r["start"], "end": r["end"], "label": r["label"], "source": src})
             aglow.day_schedule(self.app.conf).sort(key=lambda b: hm(b["start"]))
@@ -510,7 +471,7 @@ class SchedulePlate(Plate):
             self.app.reload_all()
         self.app.push_screen(FormScreen("add schedule block", [
             ("start", "start HH:MM"), ("end", "end HH:MM"), ("label", "label, e.g. Gym"),
-            ("source", "auto task (optional): main / skills / physics / ib")]), done)
+            ("source", f"auto task (optional): {' / '.join(control.sources())}")]), done)
 
     def action_delete(self) -> None:
         key = self.cursor_key()
@@ -575,69 +536,6 @@ class MakerPlate(Plate):
             st = "bold" if top else ""
             t.add_row(Text(("★ " if top else "  ") + name, style=st), Text(r["stage"], style=st),
                       Text(aglow.shorten(r["next"], 70), style=st), Text(aglow.shorten(r["expected"], 40), style="dim"))
-
-
-class IBPlate(Plate):
-    """Tasks (coming, late, waiting for a mark) on top, marks and targets per subject below."""
-    TITLE = "ib // school"
-    ABOUT = "school tasks, marks and targets"
-    BINDINGS = [Binding("u", "app.ib_sync", "Update from ManageBac"), Binding("l", "old", "Old late tasks")]
-    show_old = False
-
-    def body(self):
-        yield Static(id="ib-head")
-        yield DataTable(cursor_type="row", id="ib-tasks")
-        yield DataTable(cursor_type="row", id="ib-marks")
-
-    def on_mount(self) -> None:
-        self.table.add_columns("In", "Due", "Subject", "Weight", "Aim", "Task")
-        self.query_one("#ib-marks", DataTable).add_columns("Subject", "Now", "Grade", "Marked", "Score from now on")
-        self.reload()
-
-    def action_old(self) -> None:
-        self.show_old = not self.show_old
-        self.reload()
-
-    def reload(self) -> None:
-        ib = aglow.read_ib(self.app.cfg, date.today())
-        tasks, marks = self.table, self.query_one("#ib-marks", DataTable)
-        head = self.query_one("#ib-head", Static)
-        tasks.clear()
-        marks.clear()
-        if ib is None:
-            head.update("updating from ManageBac…" if self.app.ib_syncing else "IB data not found · u update")
-            return
-        line = Text(f" {ib['total']}/{ib['out_of']} est. · {len(ib['coming'])} coming · "
-                    f"{len(ib['waiting'])} waiting for a mark", style="bold")
-        if ib["late"]:
-            line.append(f" · {len(ib['late'])} LATE", style="bold reverse")
-        if self.app.ib_syncing:
-            line.append(" · UPDATING…", style="bold reverse")
-        else:
-            line.append(f" · synced {ib['synced'][5:] or '?'}{' OLD, PRESS u' if ib['stale'] else ''}",
-                        style="bold reverse" if ib["stale"] else "dim")
-        if ib["old"]:
-            line.append(f" · l: {len(ib['old'])} old", style="dim")
-        head.update(line)
-
-        def add(rows, label, style):
-            for r in rows:
-                st = style(r)
-                tasks.add_row(*(Text(c, style=st) for c in (
-                    label(r), ("≈" if r["approx"] else "") + r["due"].strftime("%b %d"), r["subject"],
-                    aglow.ib_weight(r), aglow.ib_aim(r), mono(r["title"]))))
-
-        add(ib["late"], lambda r: "late", lambda r: "bold reverse")
-        add(ib["coming"], lambda r: "today" if r["days"] == 0 else f"{r['days']}d",
-            lambda r: "bold underline" if r["days"] <= 3 else ("bold" if r["days"] <= 7 else ""))
-        add(ib["waiting"], lambda r: "mark?", lambda r: "dim")
-        if self.show_old:
-            add(ib["old"], lambda r: f"{r['days']}d", lambda r: "dim")
-        for s in ib["subjects"]:
-            behind = s["need"] is not None and s["percent"] is not None and s["need"] > s["percent"]
-            marks.add_row(*(Text(c, style="bold" if behind else "") for c in (
-                s["subject"], "—" if s["percent"] is None else f"{s['percent']:.0f}%", str(s["grade"] or "?"),
-                "—" if s["coverage"] is None else f"{s['coverage']:.0f}%", aglow.ib_goal(s))))
 
 
 class AgentsPlate(Plate):
@@ -877,7 +775,7 @@ class ChatPlate(Plate):
             ("/model [m]", "fast/smart/claude"), ("/claude <task>", "ask Claude Code"), ("/claude-edit", "Claude edits"), ("/review", "Claude review of the diff"),
             ("/sessions", "saved chats"), ("/resume [n]", "reopen a chat"), ("/new", "fresh chat"),
             ("@file  tab", "attach a file"), ("shift+enter", "new line"), ("ctrl+k", "stop reply"), ("ctrl+o", "next model")]
-    LOUD = ("night-", "drafts", "ib-")        # new signals that he hears about in any view
+    LOUD = ("night-", "drafts")        # new signals that he hears about in any view
 
     def body(self):
         with Horizontal(id="chat-wrap"):
@@ -919,7 +817,7 @@ class ChatPlate(Plate):
             self.brief()
         else:
             for x in found:
-                if x.key not in self.known and x.key.startswith(self.LOUD):
+                if x.key not in self.known and x.key.startswith((*self.LOUD, *(f"{n}-" for n in plugins.current().on))):
                     self.note(f"  ● {x.text}")
                     if self.app.view != "chat":
                         self.app.notify(f"{x.text} (9)")
@@ -2246,10 +2144,13 @@ class WorkPlate(Plate):
 
 
 PLATES = {"schedule": SchedulePlate, "countdown": CountdownPlate, "maker": MakerPlate,
-          "ib": IBPlate, "agents": AgentsPlate, "inbox": InboxPlate,
+          "agents": AgentsPlate, "inbox": InboxPlate,
           "shortcuts": ShortcutsPlate, "stats": StatsPlate, "chat": ChatPlate, "calendar": CalendarPlate,
           "notes": NotesPlate, "memory": MemoryPlate, "repeat": RepeatPlate, "work": WorkPlate}
-VIEWS = ["dash", "schedule", "countdown", "maker", "ib", "agents", "inbox", "shortcuts", "chat", "calendar", "notes", "memory"]
+KEYS = {"dash": "1", "schedule": "2", "countdown": "3", "maker": "4", "agents": "6", "inbox": "7", "shortcuts": "8", "chat": "9",
+        "calendar": "0", "notes": "-", "memory": "="}     # always the same keys, whatever plugins are on
+PLUGIN_KEYS = ["5", *(f"f{n}" for n in range(2, 13))]
+VIEWS = list(KEYS)
 
 
 class Tiles(Layout):
@@ -2289,7 +2190,7 @@ class Dashboard(Container):
         return self.tiling
 
     def make(self, name):
-        p = PLATES[name]()
+        p = self.app.plates[name]()
         p.panel = name
         return p
 
@@ -2416,7 +2317,7 @@ class Dashboard(Container):
         async def done(name):
             if name:
                 await self.change(dl.add(self.plan, name, self.picked), name)
-        missing = [n for n in PLATES if n not in dl.names(self.plan)]
+        missing = [n for n in self.app.plates if n not in dl.names(self.plan)]
         if missing:
             self.app.push_screen(PanelScreen(missing), done)
         else:
@@ -2441,7 +2342,7 @@ class Dashboard(Container):
 
     async def swap(self, name, step) -> None:
         """Show the next panel that is not on the dashboard in the place of `name`."""
-        order, used = list(PLATES), dl.names(self.plan)
+        order, used = list(self.app.plates), dl.names(self.plan)
         at = order.index(name)
         other = next((n for k in range(1, len(order)) if (n := order[(at + k * step) % len(order)]) not in used), None)
         if other is None:
@@ -2453,8 +2354,9 @@ class Dashboard(Container):
         self.app.notify(f"{name} → {other}")
 
 
-def view_key(i):
-    return {10: "minus", 11: "equals_sign"}.get(i) or str((i + 1) % 10)  # views 1-9, then 0, then -, then =
+def key_name(key):
+    """What Textual calls this key."""
+    return {"-": "minus", "=": "equals_sign"}.get(key, key)
 
 
 # ───────────────────────── app ─────────────────────────
@@ -2518,7 +2420,6 @@ class AglowApp(App):
     Input:focus { border: tall #ffffff; }
     Footer { background: #000000; color: #9a9a9a; }
     Footer > .footer--key { background: #ffffff; color: #000000; }
-    #ib-marks { height: auto; max-height: 60%; border-top: solid #2a2a2a; }
     #jobs { height: 2fr; }
     #mgr { height: 2fr; background: #000000; }
     .live-title { color: #8a8a8a; }
@@ -2541,7 +2442,7 @@ class AglowApp(App):
     .m-note { padding: 0 1; }
     .m-brief { padding: 0 1; margin: 0 0 1 0; }
     """
-    BINDINGS = [Binding(view_key(i), f"view('{v}')", v, show=False) for i, v in enumerate(VIEWS)] + [
+    BINDINGS = [Binding(key_name(k), f"view('{v}')", v, show=False) for v, k in KEYS.items()] + [
         Binding("b", "block", "Start/end block"),
         Binding("i", "note", "Log line"),
         Binding("l", "late", "Late"),
@@ -2563,7 +2464,17 @@ class AglowApp(App):
         super().__init__()
         self.cfg = aglow.load_config()
         self.conf = load_json(CONF, None) or json.loads(json.dumps(DEFAULTS))
-        self.conf["dashboard"], self.conf_problems = dl.load(self.conf, PLATES)
+        self.plates, self.views = dict(PLATES), dict(KEYS)       # with those of the plugins
+        self.plugins = plugins.current()
+        free = iter(PLUGIN_KEYS)
+        for name, (panel, cls) in self.plugins.panels().items():
+            self.plates[name] = cls
+            if panel.view:
+                self.views[name] = next(free, "")
+                if self.views[name]:
+                    self.bind(self.views[name], f"view('{name}')", description=name, show=False)
+        self.conf["dashboard"], self.conf_problems = dl.load(self.conf, self.plates)
+        self.conf_problems += [f"plugin {n}: {why}" for n, why in self.plugins.problems.items()]
         self.conf.pop("plates", None)            # the old 2x2 setting, now part of "dashboard"
         for k, v in DEFAULTS.items():
             self.conf.setdefault(k, v)
@@ -2571,7 +2482,6 @@ class AglowApp(App):
             self.save_conf()
         self.state = load_json(STATE, {})
         self.qwen_state = "checking"
-        self.ib_syncing = False
         self.quote = random.choice(QUOTES)
         self.goal_days = 0
         self.memory_line = ""
@@ -2603,14 +2513,14 @@ class AglowApp(App):
         return self.call_from_thread(getattr(self, f"ui_{what}"), **args)
 
     def ui_view(self, name):
-        name = control.SAME_VIEW.get(name, name)
+        name = control.view_name(name)
         if name == "review":
             if not (self.memory_plan.cards or self.memory_plan.problems):
                 return "nothing to review now"
             self.push_screen(review.ReviewScreen(self.cfg), lambda _: self.reload_all())
             return "the review is open"
-        if name not in VIEWS:
-            raise control.Refused(f"there is no view {name}; there are {', '.join(VIEWS)}")
+        if name not in self.views:
+            raise control.Refused(f"there is no view {name}; there are {', '.join(self.views)}")
         self.action_view(name)
         return f"he sees the view {name} now"
 
@@ -2621,15 +2531,15 @@ class AglowApp(App):
             self.notify(str(e), severity="warning")
 
     def ui_panels(self):
-        return "panels: " + "; ".join(f"{n} ({p.ABOUT})" for n, p in PLATES.items())
+        return "panels: " + "; ".join(f"{n} ({p.ABOUT})" for n, p in self.plates.items())
 
     async def ui_dashboard(self, action, panel=""):
         dash = self.query_one(Dashboard)
-        panel = control.SAME_VIEW.get(panel, panel)
+        panel = control.view_name(panel)
         if action == "reset":
             await dash.change(dl.default())
             return "the standard layout is back (in the dashboard: w, then u brings the old one back)"
-        if panel not in PLATES:
+        if panel not in self.plates:
             raise control.Refused(f"there is no panel {panel}. {self.ui_panels()}")
         there = panel in dl.names(dash.plan)
         if there == (action == "add"):
@@ -2664,9 +2574,9 @@ class AglowApp(App):
         yield Static(id="tabs")
         with ContentSwitcher(initial="dash"):
             yield Dashboard(self.conf["dashboard"], id="dash")
-            for v in VIEWS[1:]:
+            for v in list(self.views)[1:]:
                 with Vertical(id=v, classes="full"):
-                    yield PLATES[v]()
+                    yield self.plates[v]()
         yield Footer()
 
     def on_mount(self) -> None:
@@ -2710,8 +2620,9 @@ class AglowApp(App):
             t.append(" CUSTOMIZE ", style="reverse bold")
             self.query_one("#tabs", Static).update(t.append(f" {Dashboard.HINT}"))
             return
-        for i, v in enumerate(VIEWS):
-            label = f" {view_key(i).replace('minus', '-').replace('equals_sign', '=')}:{v} "
+        order = "1234567890-="
+        for v, key in sorted(self.views.items(), key=lambda x: order.index(x[1]) if x[1] and x[1] in order else 99):
+            label = f" {key}:{v} " if key else f" {v} "
             t.append(label, style="reverse bold" if v == self.view else "")
             t.append(" ")
         self.query_one("#tabs", Static).update(t)
@@ -2967,43 +2878,6 @@ class AglowApp(App):
             self.call_from_thread(self.notify, f"qwen: {msg}")
         except Exception as e:
             self.call_from_thread(self.notify, f"qwen error: {e}", severity="error")
-
-    def action_ib_sync(self) -> None:
-        if self.ib_syncing:
-            self.notify("the IB update is already running")
-            return
-        self.ib_syncing = True
-        self.notify("updating from ManageBac, about 2 minutes. You can keep working")
-        self.reload_ib()
-        self.ib_sync()
-
-    def reload_ib(self) -> None:
-        for p in self.query(IBPlate):
-            p.reload()
-
-    @work(group="ib")
-    async def ib_sync(self) -> None:
-        """Run the user's own school sync script. It writes to a log file, so it also survives quitting Aglow."""
-        try:
-            script, log = self.cfg["paths"]["ib_sync"], qwen.STATE / "ib-sync.log"
-            before = aglow.ib_synced(self.cfg)
-            log.parent.mkdir(parents=True, exist_ok=True)
-            with open(log, "w") as out:
-                # no waits between retries: he is watching and can press u again
-                proc = await asyncio.create_subprocess_exec(
-                    str(script), stdin=asyncio.subprocess.DEVNULL, stdout=out, stderr=out,
-                    start_new_session=True, env={**os.environ, "MB_RETRY_DELAYS": ""})
-            code = await proc.wait()
-            ok, msg = aglow.ib_sync_result(code, log.read_text(errors="replace"), before, aglow.ib_synced(self.cfg))
-        except (OSError, KeyError) as e:
-            ok, msg = False, f"IB sync could not start: {e}"
-        finally:
-            self.ib_syncing = False
-        ib = aglow.read_ib(self.cfg, date.today()) if ok else None
-        if ib:
-            msg += f" · est. {ib['total']}/{ib['out_of']} · {aglow.ib_next(ib)}"
-        self.notify(msg, severity="information" if ok else "error", timeout=8 if ok else 20)
-        self.reload_all()
 
     def action_home(self) -> None:
         home = self.cfg["paths"]["vault"] / "Home.md"

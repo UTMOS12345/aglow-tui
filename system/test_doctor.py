@@ -26,7 +26,6 @@ class DoctorTest(unittest.TestCase):
             "holiday_roadmap": root / "roadmap.md",
             "maker_dashboard": root / "dashboard.md",
             "main_plan": root / "plan.md",
-            "ib_plan": root / "plan.json",
         }}
         for name, path in self.cfg["paths"].items():
             if name != "vault":
@@ -98,9 +97,9 @@ class DoctorTest(unittest.TestCase):
     def test_model_present_ok(self):
         self.assertEqual([c.level for c in doctor.check_qwen_model()], ["ok"])
 
-    def test_model_missing_fail(self):
+    def test_model_missing_warns(self):
         with mock.patch.object(doctor.qwen, "MODEL", self.tmp.name + "/gone.gguf"):
-            self.assertEqual([c.level for c in doctor.check_qwen_model()], ["fail"])
+            self.assertEqual([c.level for c in doctor.check_qwen_model()], ["warn"])
 
     # ---------- programs ----------
 
@@ -178,7 +177,7 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(names[len(self.cfg["paths"]):],
                          ["vault folders", "qwen model", "program llama-server", "program bwrap",
                           "program fuzzel", "program notify-send", "program kitty", "program git",
-                          "qwen server", "tui config", "night shift", "memory", "work log"])
+                          "qwen server", "tui config", "plugins", "night shift", "memory", "work log"])
 
     def test_work_log(self):
         self.assertEqual([c.level for c in doctor.check_work(self.cfg)], ["ok"])

@@ -29,7 +29,7 @@ def panel(name, size=SIZE):
 def default():
     return {"split": "columns", "groups": [
         {"size": SIZE, "panels": [panel("schedule"), panel("maker")]},
-        {"size": SIZE, "panels": [panel("countdown"), panel("ib")]}]}
+        {"size": SIZE, "panels": [panel("countdown"), panel("inbox")]}]}
 
 
 # ---------- reading ----------

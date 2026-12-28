@@ -48,7 +48,7 @@ class Base(unittest.TestCase):
         self.vault = root / "vault"
         for d in ("01_Daily", "99_System"):
             (self.vault / d).mkdir(parents=True)
-        paths = ("timeline", "holiday_roadmap", "maker_dashboard", "main_plan", "physics_plan", "ib_plan", "ib_tasks")
+        paths = ("timeline", "holiday_roadmap", "maker_dashboard", "main_plan", "physics_plan")
         self.cfg = {"paths": {"vault": self.vault, **{p: root / p for p in paths}}, "home": {"brief_horizon_days": 14}}
         self.conf = {"schedule": BLOCKS}
         for target, name, value in ((work.memory.qwen, "STATE", root / "state"), (work, "load_conf", lambda: self.conf)):
@@ -72,7 +72,7 @@ class Kinds(unittest.TestCase):
                 ("Flex · CS/Eng/CPU · reading", "", ("flex", "flex")), ("CS / Team", "", ("work", "CS")),
                 ("CPU (Main) · evening", "main", ("work", "Main")), ("Main 2 · HDLBits", "", ("work", "Main")),
                 ("Engineering · build v1", "skills", ("work", "Engineering")), ("Physics (optional)", "physics", ("work", "Physics")),
-                ("IB catch-up", "ib", ("work", "IB")), ("Log + weekly review", "", ("fixed", "")), ("Essay", "", ("work", "Other")),
+                ("Log + weekly review", "", ("fixed", "")), ("Essay", "", ("work", "Other")),
                 ("Gymnastics reading", "", ("work", "Other"))]:
             self.assertEqual(work.kind(block("08:00", "09:00", label, source), OPT), want, label)
 

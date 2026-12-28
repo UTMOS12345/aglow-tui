@@ -475,20 +475,6 @@ class LookTests(Case):
 
 
 class SystemTests(Case):
-    def test_ib_sync_reports_what_is_new(self):
-        script = self.w.root / "ib_sync"
-        plan = lambda p, due: json.dumps({"grades": [{"subject": "Physics HL", "percent": p, "grade": 6, "coverage": 20, "next": [{"grade": 7, "needed": 90}]}],  # noqa: E731
-                                          "tasks": [{"subject": "Physics HL", "title": "Lab", "due_at": str(TODAY + timedelta(days=3)), "open": True}] * due})
-        (self.w.root / "ib_plan").write_text(plan(80.0, 0))
-        (self.w.root / "ib_tasks").write_text('{"generated_at": "old"}')
-        (self.w.root / "new").write_text(plan(85.5, 1))
-        script.write_text(f"#!/bin/sh\ncp {self.w.root}/new {self.w.root}/ib_plan\necho '{{\"generated_at\": \"new\"}}' > {self.w.root}/ib_tasks\n")
-        script.chmod(0o755)
-        out = self.do("system", action="ib_sync")
-        self.assertIn("80.0% → 85.5%", out)
-        self.assertIn("new task: Physics: Lab", out)
-        script.write_text("#!/bin/sh\nexit 2\n")
-        self.assertIn("login expired", self.do("system", action="ib_sync"))
 
     def test_shortcuts(self):
         self.assertIn("already used", self.no("shortcut", action="add", key="n", label="X", cmd="sh -c true"))

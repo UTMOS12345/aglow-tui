@@ -32,7 +32,7 @@ class Dashboard(unittest.IsolatedAsyncioTestCase):
             "# PR 5 – Block\n\n**Problem.** Find the friction.\n\n**Solution.**\n\nthe secret\n\n^idea-7\n")
         none = root / "none"
         self.cfg = {"paths": {"vault": root / "vault", **{k: none for k in (
-            "timeline", "holiday_roadmap", "maker_dashboard", "main_plan", "physics_plan", "ib_plan", "ib_tasks", "ib_sync")}},
+            "timeline", "holiday_roadmap", "maker_dashboard", "main_plan", "physics_plan")}},
             "home": {"countdown_items": 5, "brief_horizon_days": 14}, "memory": {"new_per_day": 2}}
         for p in (mock.patch.object(tui.aglow, "load_config", return_value=self.cfg), mock.patch.object(tui, "CONF", root / "tui.json"),
                   mock.patch.object(tui, "STATE", root / "tui_state.json"), mock.patch.object(tui.qwen, "STATE", root / "state"),

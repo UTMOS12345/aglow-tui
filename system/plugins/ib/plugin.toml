@@ -1,0 +1,12 @@
+title = "IB"
+about = "IB Diploma: marks, targets and coming work, from a JSON file"
+api = 1
+
+[options]
+plan = "~/aglow-notes/plans/school/plan.json"     # marks and tasks; the format is described in school.py
+tasks = "~/aglow-notes/plans/school/tasks.json"   # only its time: when the school's site was last read
+sync = ""                                         # your own script that writes both files, optional
+
+[vault]                  # optional: a folder with your school notes or reports
+folder = ""
+private = []             # folders in it that nobody may read

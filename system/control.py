@@ -35,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import aglow   # noqa: E402
 import memory  # noqa: E402
 import night   # noqa: E402
+import plugins # noqa: E402
 import qwen    # noqa: E402
 import recall  # noqa: E402
 import work as worklog  # noqa: E402
@@ -48,9 +49,8 @@ KEEP = 200                       # changes that can still be undone
 MEMORY_NAME = "99_System/Agent memory.md"   # in the vault: facts the agent remembers (he can edit it)
 MEMORY_HEAD = ("---\ntags: [aglow, system]\n---\n# Agent memory\n\n"
                "Facts the Aglow agent (chat view 9) remembers. Edit or delete lines freely.\n\n")
-SOURCES = ("main", "skills", "physics", "ib")
+SOURCES = ("main", "skills", "physics")          # and those of the plugins: sources()
 AI_NOTE = "> [!note] Added by AI"
-SYNC_LIMIT = 420                 # seconds the chat waits for ManageBac
 
 Signal = namedtuple("Signal", "key text ask")     # ask = what he can send with one number
 
@@ -75,7 +75,7 @@ def _b(about):
     return {"type": "boolean", "description": about}
 
 
-VIEWS_TEXT = "today | day | work | history | deadlines | ib | projects | physics | inbox | cards | drafts | night | workers | shortcuts | dashboard | health | changes"
+VIEWS_TEXT = "today | day | work | history | deadlines | projects | physics | inbox | cards | drafts | night | workers | shortcuts | dashboard | health | changes"
 TOOLS = [
     {"name": "recall", "description": (
         "Search his whole second brain (vault, plans, projects, daily notes, old chats) by "
@@ -93,7 +93,7 @@ TOOLS = [
      "parameters": _obj("pattern", pattern=_s(), path=_s(), glob=_s("optional file filter, e.g. *.py"))},
     {"name": "look", "description": (
         "The live state of Aglow. today = now, plan, focus, what waits. day = schedule, plan and log of any date. work = planned and real hours, next steps. history = what he did from since to until. "
-        "ib = marks, targets, coming work. cards = spaced repetition. drafts = converted notes that wait. changes = what you changed (for undo)."),
+        "cards = spaced repetition. drafts = converted notes that wait. changes = what you changed (for undo)."),
      "parameters": _obj("what", what=_s("", *VIEWS_TEXT.split(" | ")), date=_s("YYYY-MM-DD, today, tomorrow, yesterday"),
                         since=_s("for history"), until=_s("for history"), n=_i("how many, for deadlines"))},
     {"name": "plan", "description": "Your step checklist for a task with 3 or more steps. Send all steps every time; done = numbers of finished steps.",
@@ -134,16 +134,16 @@ TOOLS = [
     {"name": "shortcut", "description": "The shortcut menu (space + key): run one, add one (key = 1 free character, cmd from search_apps, websites: xdg-open https://…), remove one.",
      "parameters": _obj("action", action=_s("", "run", "add", "remove"), key=_s("one character"), label=_s(), cmd=_s("shell command"))},
     {"name": "open", "description": (
-        "Show him something: a view of Aglow (dash, schedule, countdown, maker, ib, agents, inbox, shortcuts, calendar, notes, memory), 'review' = start today's cards, "
+        "Show him something: a view of Aglow (dash, schedule, countdown, maker, agents, inbox, shortcuts, calendar, notes, memory), 'review' = start today's cards, "
         "a note (opens in Obsidian), or a web address."),
      "parameters": _obj("what", what=_s())},
-    {"name": "dashboard", "description": "Add or remove a panel of the dashboard (schedule, countdown, maker, ib, calendar, stats, inbox, agents, shortcuts, notes, repeat, …), or put the standard layout back.",
+    {"name": "dashboard", "description": "Add or remove a panel of the dashboard (schedule, countdown, maker, calendar, stats, inbox, agents, shortcuts, notes, repeat, …), or put the standard layout back.",
      "parameters": _obj("action", action=_s("", "add", "remove", "reset"), panel=_s())},
     {"name": "system", "description": (
-        "ib_sync = fetch new grades and tasks from ManageBac now (about 2 min, waits for the result). refresh = renew Home.md and the daily brief. "
+        "refresh = renew Home.md and the daily brief. "
         "deadlines_file = renew the calendar file. reindex = search index. broken_links = check [[links]]. reminder = time of the cards reminder (value HH:MM or off). "
         "stop_qwen = free the graphics memory after this chat."),
-     "parameters": _obj("action", action=_s("", "ib_sync", "refresh", "deadlines_file", "reindex", "broken_links", "reminder", "stop_qwen"), value=_s())},
+     "parameters": _obj("action", action=_s("", "refresh", "deadlines_file", "reindex", "broken_links", "reminder", "stop_qwen"), value=_s())},
     {"name": "convert", "description": (
         "The note converter. start = convert the files in the drop folder. approve = file a draft (note = title or number from look drafts). reject = write it again (reason). "
         "drop = throw a draft away. make = summary, cards or practice questions from a note (kind)."),
@@ -163,10 +163,44 @@ TOOLS = [
     {"name": "undo", "description": "Take back your last change (or the last n).", "parameters": _obj(n=_i("default 1"))},
 ]
 NAMES = {t["name"] for t in TOOLS}
-VIEW_NAMES = ("dash", "schedule", "countdown", "maker", "ib", "agents", "inbox", "shortcuts", "chat", "calendar", "notes", "memory", "review")
-SAME_VIEW = {"dashboard": "dash", "home": "dash", "deadlines": "countdown", "projects": "maker", "grades": "ib", "workers": "agents", "night": "agents",
+VIEW_NAMES = ("dash", "schedule", "countdown", "maker", "agents", "inbox", "shortcuts", "chat", "calendar", "notes", "memory", "review")
+SAME_VIEW = {"dashboard": "dash", "home": "dash", "deadlines": "countdown", "projects": "maker", "workers": "agents", "night": "agents",
              "cards": "memory", "drafts": "notes", "converter": "notes", "day": "schedule", "month": "calendar"}
-WAITS = {"ib_sync": "fetching from ManageBac, about 2 minutes", "make": "Qwen reads the note, about a minute", "check": "running all tests, about a minute"}
+WAITS = {"make": "Qwen reads the note, about a minute", "check": "running all tests, about a minute"}
+
+
+def tools():
+    """The tools with what the plugins add. Made once per program, so the prompt stays the same."""
+    reg, out = plugins.current(), json.loads(json.dumps(TOOLS))
+    by = {t["name"]: t for t in out}
+    for tool, key, kind in (("look", "what", "look"), ("system", "action", "action")):
+        for name, (_, part) in reg.parts(kind).items():
+            if name not in by[tool]["parameters"]["properties"][key]["enum"]:        # Aglow's own names can't be replaced
+                by[tool]["parameters"]["properties"][key]["enum"].append(name)
+                by[tool]["description"] += f" {part.about if part.about.startswith(name) else f'{name} = {part.about}'}."
+    by["schedule"]["parameters"]["properties"]["source"]["enum"] = list(sources())
+    if extra := [n for n in views() if n not in VIEW_NAMES]:
+        by["open"]["description"] += f" More views: {', '.join(extra)}."
+    return out
+
+
+def sources():
+    return (*SOURCES, *(n for n in plugins.current().names("source") if n not in SOURCES))
+
+
+def views():
+    return (*VIEW_NAMES, *(n for n, (_, p) in plugins.current().parts("panel").items() if p.view and n not in VIEW_NAMES))
+
+
+def view_name(name):
+    """The real name of a view: he may say "grades" or "deadlines"."""
+    return {**plugins.current().aliases(), **SAME_VIEW}.get(name, name)
+
+
+def waits(action):
+    """What the screen says while a slow action runs, or ""."""
+    extra = plugins.current().parts("action")
+    return WAITS.get(action) or (extra[action][1].wait if action in extra else "")
 
 
 def level(name, a, control=None):
@@ -188,6 +222,8 @@ def level(name, a, control=None):
     if name == "dashboard":
         return DO
     if name == "system":
+        if action in (extra := plugins.current().parts("action")):
+            return extra[action][1].level
         return ASK if action == "reminder" else DO if action != "broken_links" else LOOK
     if name == "convert":
         return DO if action == "make" else ASK if action == "approve" else HARD
@@ -523,10 +559,9 @@ class Control:
             return False
 
     def read_roots(self):
-        """What it may read: Aglow (the checkout and this code), the folders of the brain, the IB data, and the work folder."""
-        paths = self.ctx.cfg["paths"]
-        ib = [Path(paths[k]).parent for k in ("ib_plan",) if k in paths]
-        return [aglow.place.DATA, aglow.ROOT.parent, self.vault, *self.brain.roots, *ib] + ([self.workdir] if self.workdir else [])
+        """What it may read: Aglow (the checkout and this code), the folders of the brain, the vaults of the plugins, and the work folder."""
+        vaults = [v.folder for v in plugins.current().vaults]
+        return [aglow.place.DATA, aglow.ROOT.parent, self.vault, *self.brain.roots, *vaults] + ([self.workdir] if self.workdir else [])
 
     def readable(self, path):
         p = Path(path).expanduser()
@@ -767,7 +802,7 @@ class Control:
             "shortcut": lambda: f"{act} shortcut [{a.get('key') or a.get('label')}]" + (f" {a.get('label')} → {a.get('cmd')}" if act == "add" else ""),
             "open": lambda: f"open {a.get('what')}",
             "dashboard": lambda: f"dashboard: {act} {a.get('panel') or ''}".strip(),
-            "system": lambda: {"ib_sync": "fetch new grades and tasks from ManageBac", "reminder": f"cards reminder at {a.get('value')}"}.get(act, f"system: {act}"),
+            "system": lambda: {**{n: part.about for n, (_, part) in plugins.current().parts("action").items()}, "reminder": f"cards reminder at {a.get('value')}"}.get(act, f"system: {act}"),
             "convert": lambda: {"start": "convert the drop folder now (uses Qwen and tonight's Claude pages)", "approve": f"file the draft “{a.get('note')}”" + (f" in {a['folder']}" if a.get("folder") else ""),
                                 "reject": f"write “{a.get('note')}” again: {a.get('reason') or 'no reason'}", "drop": f"throw the draft “{a.get('note')}” away (originals stay)",
                                 "make": f"{a.get('kind')} from {a.get('note')}"}.get(act, "convert"),
@@ -873,8 +908,10 @@ class Control:
     def _look(self, a):
         what = a.get("what") or "today"
         fn = getattr(self, f"see_{what}", None)
+        if fn is None and what in (extra := plugins.current().parts("look")):
+            return plugins.current().look(what)
         if fn is None:
-            return f"look at one of: {VIEWS_TEXT}"
+            return f"look at one of: {' | '.join([VIEWS_TEXT, *extra])}"
         return fn(a)
 
     def old_ticks(self, day):
@@ -936,11 +973,10 @@ class Control:
             if f.exists() and now.hour < 14:
                 add(f"night-{today}", "the night shift left a report", f"Read {f.name} in my inbox and tell me what is done and what I must check.")
 
-        def ib():
-            data = aglow.read_ib(cfg, today)
-            soon = [r for r in (data or {}).get("coming", []) if r["days"] <= 3]
-            for r in soon[:2]:
-                add(f"ib-{r['title'][:20]}", f"IB {'today' if not r['days'] else f'in {r["days"]}d'}: {r['subject']}: {aglow.shorten(r['title'], 50)}", f"Help me plan the work for {r['subject']}: {r['title']}. Look in my notes and class files first.")
+        def added():
+            for p, found in plugins.current().call("signal", now):
+                for key, text, ask in found or []:
+                    add(f"{p.name}-{key}", text, ask)
 
         def drafts():
             import convert
@@ -971,7 +1007,7 @@ class Control:
         if rest:                                   # no nagging, but a deadline of today or tomorrow is still said
             safe(deadlines)
             return [Signal("rest", "rest day: nothing to do today", "")] + out
-        for fn in (forgotten, deadlines, report, focus, ib, cards, drafts, inbox, evening):
+        for fn in (forgotten, deadlines, report, focus, added, cards, drafts, inbox, evening):
             safe(fn)
         return out
 
@@ -1061,13 +1097,6 @@ class Control:
         ds = [d for d in aglow.read_deadlines(self.ctx.cfg, date.today())[0] if d.end >= date.today()]
         about = [d for d in ds if words & {w for w in words_of(d.milestone).split() if len(w) > 2}][:6]
         return "\n".join(f"{(d.end - date.today()).days} days left, {d.end:%b} {d.end.day}, {d.end.year}: {d.milestone}" for d in about or ds[:5])
-
-    def see_ib(self, a):
-        ib = aglow.read_ib(self.ctx.cfg, date.today())
-        if ib is None:
-            return "IB data not found"
-        old = f"\n({len(ib['old'])} tasks that are late for more than {aglow.IB_LATE_DAYS} days were dropped by him on purpose: never bring them up)" if ib["old"] else ""
-        return "\n".join(aglow.render_ib(ib, limit=15)) + "\nNext: " + aglow.ib_next(ib) + old
 
     def see_projects(self, a):
         cfg, today = self.ctx.cfg, date.today()
@@ -1221,7 +1250,7 @@ class Control:
         if a["action"] == "add":
             clash = self.overlaps(a)
             keys, blocks, _ = self.blocks(a)
-            new = {"start": clock(a["start"]), "end": clock(a["end"]), "label": a["label"].strip(), "source": a.get("source") if a.get("source") in SOURCES else ""}
+            new = {"start": clock(a["start"]), "end": clock(a["end"]), "label": a["label"].strip(), "source": a.get("source") if a.get("source") in sources() else ""}
             blocks.append(new)
             said = f"added {new['start']}–{new['end']} {new['label']}" + (f"; it lies on top of {', '.join(clash)}" if clash else "")
         else:
@@ -1520,8 +1549,8 @@ class Control:
             open_outside(url)
             return f"opened {url}"
         view = re.sub(r"^(the|my|view)\s+|\s+view$", "", what.lower())
-        if SAME_VIEW.get(view, view) in VIEW_NAMES:
-            return self.ctx.ui("view", name=SAME_VIEW.get(view, view))
+        if view_name(view) in views():
+            return self.ctx.ui("view", name=view_name(view))
         p = self.find(what)
         open_outside(f"obsidian://open?path={quote(str(p))}" if p.suffix == ".md" else str(p))
         return f"opened {short(p)}"
@@ -1531,8 +1560,8 @@ class Control:
 
     def _system(self, a):
         act, cfg = a["action"], self.ctx.cfg
-        if act == "ib_sync":
-            return self.ib_sync()
+        if act in (extra := plugins.current().parts("action")):
+            return str(extra[act][1].run(self, a.get("value") or "") or "done")
         if act == "refresh":
             with self.change("renew Home.md and the daily brief") as c:
                 c.file(self.vault / "01_Daily" / f"{date.today().isoformat()}.md")
@@ -1562,28 +1591,6 @@ class Control:
             threading.Timer(20, qwen.stop).start()          # not in the middle of this answer
             return "Qwen stops in 20 seconds and starts again with the next message"
         raise Refused(f"no system action {act}")
-
-    def ib_sync(self):
-        """His own ManageBac script (as key u in the IB view), then what is new."""
-        cfg = self.ctx.cfg
-        script, before, old = cfg["paths"].get("ib_sync"), aglow.ib_synced(cfg), aglow.read_ib(cfg, date.today())
-        if not script or not Path(script).exists():
-            raise Refused("the ManageBac script was not found (ib_sync in your settings)")
-        log = qwen.STATE / "ib-sync.log"
-        log.parent.mkdir(parents=True, exist_ok=True)
-        import os
-        with open(log, "w") as out:
-            proc = subprocess.Popen([str(script)], stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True, env={**os.environ, "MB_RETRY_DELAYS": ""})
-        end = time.time() + SYNC_LIMIT
-        while proc.poll() is None:
-            if self.cancelled() or time.time() > end:
-                return "ManageBac is still being read in the background; look ib in a few minutes"
-            time.sleep(0.5)
-        ok, msg = aglow.ib_sync_result(proc.returncode, log.read_text(errors="replace"), before, aglow.ib_synced(cfg))
-        self.ctx.reload_all()
-        if not ok:
-            return msg
-        return f"{msg}\n{ib_news(old, aglow.read_ib(cfg, date.today()))}\n\n{self.see_ib({})}"
 
     # ----- converter, night, workers, code
 
@@ -1686,22 +1693,6 @@ def generated(text):
 def embed_free(text):
     """A model sometimes sends its own frontmatter: the note gets ours."""
     return re.sub(r"\A\s*---\n.*?\n---\n", "", text or "", flags=re.S)
-
-
-def ib_news(old, new):
-    """What a sync changed: marks that moved, tasks that came or got a mark."""
-    if not (old and new):
-        return ""
-    was, out = {s["key"]: s for s in old["subjects"]}, []
-    for s in new["subjects"]:
-        b = was.get(s["key"])
-        if b and s["percent"] is not None and (b["percent"] is None or round(s["percent"], 1) != round(b["percent"], 1)):
-            out.append(f"{s['subject']}: {'—' if b['percent'] is None else format(b['percent'], '.1f') + '%'} → {s['percent']:.1f}% (grade {s['grade'] or '?'})")
-    known = {(r["subject"], r["title"]) for r in old["coming"] + old["late"]}
-    out += [f"new task: {r['subject']}: {r['title']} ({r['due']:%b %d})" for r in new["coming"] if (r["subject"], r["title"]) not in known and r["what"] != "Milestone"]
-    waited = {(r["subject"], r["title"]) for r in old["waiting"]} - {(r["subject"], r["title"]) for r in new["waiting"]}
-    out += [f"marked now: {s}: {t}" for s, t in sorted(waited)]
-    return "New: " + "; ".join(out) if out else "Nothing changed since the last time."
 
 
 def run_detached(cmd):

@@ -42,7 +42,7 @@ class World:
         self.conf.write_text(json.dumps({"schedule": [{"start": "08:00", "end": "11:00", "label": "Main", "source": "main"}, {"start": "13:00", "end": "14:00", "label": "Lunch", "source": ""},
                                                       {"start": "22:00", "end": "06:00", "label": "Sleep", "source": ""}],
                                          "shortcuts": [{"key": "n", "label": "Nandgame", "cmd": "xdg-open x"}]}))
-        self.cfg = {"paths": {k: self.root / k for k in ("holiday_roadmap", "maker_dashboard", "main_plan", "physics_plan", "ib_plan", "ib_tasks", "ib_sync")},
+        self.cfg = {"paths": {k: self.root / k for k in ("holiday_roadmap", "maker_dashboard", "main_plan", "physics_plan")},
                     "home": {"countdown_items": 10, "brief_horizon_days": 14}}
         self.cfg["paths"].update(vault=self.vault, timeline=self.hub / "Timeline.md")
         for target, name, value in [

@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import place  # noqa: E402
+import plugins  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 MONTHS = {m: i for i, m in enumerate(
@@ -36,7 +37,7 @@ DASH = r"[–—-]"
 def load_config():
     cfg = place.settings()
     cfg["paths"] = {k: place.expand(v) for k, v in cfg["paths"].items()}
-    return cfg
+    return plugins.current().extend(cfg)
 
 
 def tui_file():
@@ -263,140 +264,6 @@ def read_maker(cfg):
     return rows
 
 
-IB_NAMES = {"Mathematics Analysis and Approaches": "Maths AA", "Business Management": "Business",
-            "Computer Science": "Comp Sci", "Theory of knowledge Core": "TOK", "Theory of knowledge": "TOK"}
-IB_LATE_DAYS = 14       # later than this = dropped on purpose, only counted
-IB_WAIT_DAYS = 60       # work without a mark is listed this long after its date
-IB_MILESTONE_DAYS = 60  # IA/EE/CAS steps appear this long before their date
-
-
-def ib_name(s):
-    return IB_NAMES.get(s) or re.sub(r"\s+(?:G\d\s+)?[SH]L$", "", s)
-
-
-def read_ib(cfg, today):
-    """Marks, targets and tasks from the school plan file. None if there is no usable file.
-
-    A task's `weight` is the weight of its whole category (all tests share "20% Test").
-    A subject's `need` is the average wanted on everything still unmarked to end the year on `target`.
-    """
-    path = cfg["paths"].get("ib_plan")
-    try:
-        data = json.loads(read(path) or "") if path else None
-    except ValueError:
-        data = None
-    if not isinstance(data, dict):
-        return None
-    subjects = []
-    for g in data.get("grades", []):
-        goal = (g.get("next") or [{}])[-1]  # the last step is the highest grade in view
-        subjects.append({"key": g["subject"], "subject": ib_name(g["subject"]), "percent": g.get("percent"),
-                         "grade": g.get("grade"), "coverage": g.get("coverage"),
-                         "target": goal.get("grade"), "need": goal.get("needed"),
-                         "diploma": g.get("diploma", True)})
-    need = {s["key"]: s["need"] for s in subjects}
-
-    def item(subject, title, due, what, weight=None, aim=None, approx=False):
-        return {"subject": ib_name(subject), "title": title, "due": due, "days": (due - today).days,
-                "what": what, "weight": weight, "aim": aim, "approx": approx}
-
-    coming, waiting, late = [], [], []
-    for t in data.get("tasks", []):
-        due = ib_day(t.get("due_at"))
-        if due is None or not (t.get("open") or t.get("awaiting_grade")):
-            continue
-        counts = t.get("category") == "Summative" and not t.get("excused")
-        row = item(t["subject"], t["title"], due, t.get("task_type") or "Task",
-                   t.get("weight") if counts else None, need.get(t["subject"]) if counts else None)
-        if row["days"] >= 0:
-            coming.append(row)
-        elif t.get("open"):
-            late.append(row)
-        elif counts and row["days"] >= -IB_WAIT_DAYS:
-            waiting.append(row)
-    for e in data.get("exams", []):
-        due = ib_day(e.get("date"))
-        if due and due >= today:
-            coming.append(item(e["subject"], e["name"], due, "Exam", aim=need.get(e["subject"])))
-    for m in data.get("milestones", []):
-        due = ib_day(m.get("due"))
-        if due and m.get("status") != "done" and 0 <= (due - today).days <= IB_MILESTONE_DAYS:
-            coming.append(item(m["name"], m["step"], due, "Milestone", approx=not m.get("confirmed")))
-    coming.sort(key=lambda r: r["days"])
-    waiting.sort(key=lambda r: -(r["weight"] or 0))
-    late.sort(key=lambda r: -r["days"])
-    marked = [s["grade"] for s in subjects if s["diploma"] and s["grade"]]
-    # The plan is rebuilt even when a sync fails, so only the task file knows when ManageBac was last read.
-    synced = ib_synced(cfg)
-    day = ib_day(synced)
-    return {"synced": synced[:16].replace("T", " ") or "never", "stale": day is None or (today - day).days >= 2,
-            "subjects": subjects, "total": sum(marked), "out_of": 7 * len(marked),
-            "coming": coming, "waiting": waiting,
-            "late": [r for r in late if r["days"] >= -IB_LATE_DAYS],
-            "old": [r for r in late if r["days"] < -IB_LATE_DAYS]}
-
-
-def ib_synced(cfg):
-    path = cfg["paths"].get("ib_tasks")
-    try:
-        return json.loads(read(path) or "{}").get("generated_at") or "" if path else ""
-    except (ValueError, AttributeError):
-        return ""
-
-
-def ib_sync_result(code, output, before, after):
-    """What to tell him after a sync: (worked, message)."""
-    if "already active" in output:
-        return False, "another IB sync is already running, try again in a few minutes"
-    if code == 2:
-        return False, "ManageBac login expired. Log in again with your sync script"
-    if code != 0 or after == before:
-        return False, f"IB sync failed (exit {code}), old data kept. See the log of your sync script"
-    return True, "IB data updated"
-
-
-def ib_day(s):
-    try:
-        return date.fromisoformat((s or "")[:10])
-    except ValueError:
-        return None
-
-
-def ib_goal(s):
-    """What to score in a subject from now on: '70% → 5', '86% keeps 7'."""
-    if s["need"] is None:
-        return "—"
-    if s["need"] > 100:
-        return f"{s['target']} is out of reach"
-    keeps = s["grade"] and s["target"] <= s["grade"]
-    return f"{s['need']:.0f}% keeps {s['target']}" if keeps else f"{s['need']:.0f}% → {s['target']}"
-
-
-def ib_weight(r):
-    """'20% Test'; 0% = practice or excused work that does not count."""
-    if r["weight"] is None and r["what"] in ("Exam", "Milestone"):
-        return r["what"]
-    return f"{r['weight'] or 0:g}% {shorten(r['what'], 16)}"
-
-
-def ib_aim(r):
-    return "—" if r["aim"] is None else (f"{r['aim']:.0f}%" if r["aim"] <= 100 else ">100%")
-
-
-def ib_next(ib):
-    """One line: the next thing due, or the subject furthest from its target."""
-    now = ib["late"] + [r for r in ib["coming"] if r["days"] <= IB_LATE_DAYS]
-    if now:
-        r = now[0]
-        when = f"{-r['days']}d late" if r["days"] < 0 else ("today" if r["days"] == 0 else f"in {r['days']}d")
-        return f"{when}: {r['subject']}: {r['title']} ({ib_weight(r)}, aim {ib_aim(r)})"
-    gaps = [s for s in ib["subjects"] if s["need"] is not None and s["percent"] is not None]
-    if not gaps:
-        return "nothing due"
-    s = max(gaps, key=lambda s: s["need"] - s["percent"])
-    return f"nothing due · biggest gap: {s['subject']} {s['percent']:.0f}% now, {ib_goal(s)}"
-
-
 def inbox_count(cfg):
     inbox = cfg["paths"]["vault"] / "00_Inbox"
     n = 0
@@ -451,34 +318,6 @@ def render_today(cfg, today):
     return lines
 
 
-def render_ib(ib, limit=6):
-    if ib is None:
-        return ["_IB data not found._"]
-    lines = [f"**Estimated {ib['total']}/{ib['out_of']}** from the marks so far (not an official prediction)", "",
-             "| Subject | Now | Grade | Year marked | Score from now on |", "|---|---:|:-:|---:|---|"]
-    for s in ib["subjects"]:
-        now = "—" if s["percent"] is None else f"{s['percent']:.0f}%"
-        marked = "—" if s["coverage"] is None else f"{s['coverage']:.0f}%"
-        lines.append(f"| {s['subject']} | {now} | {s['grade'] or '?'} | {marked} | {ib_goal(s)} |")
-
-    def bullets(title, rows):
-        if rows:
-            lines.extend(["", f"**{title}**", ""])
-        for r in rows[:limit]:
-            lines.append(f"- {r['due'].strftime('%b %d')}{' (suggested)' if r['approx'] else ''} · "
-                         f"{r['subject']}: {r['title']} — {ib_weight(r)}, aim {ib_aim(r)}")
-        if len(rows) > limit:
-            lines.append(f"- …and {len(rows) - limit} more")
-
-    bullets("⚠ Late", ib["late"])
-    bullets("Coming", ib["coming"])
-    bullets("Waiting for a mark", ib["waiting"])
-    if not (ib["late"] or ib["coming"]):
-        lines += ["", "Nothing due. ✨"]
-    lines.append(f"\n_IB data synced {ib['synced']}{' — old, sync again' if ib['stale'] else ''}_")
-    return lines
-
-
 def build_home(cfg, today):
     deadlines, err = read_deadlines(cfg, today)
     upcoming = [d for d in deadlines if d.end >= today][: cfg["home"]["countdown_items"]]
@@ -510,7 +349,8 @@ def build_home(cfg, today):
     for r in read_maker(cfg):
         out.append(f"| {r['project']} | {r['stage']} | {shorten(r['next'], 90).replace('|', chr(92) + '|')} |")
 
-    out += ["", "## 📚 IB", ""] + render_ib(read_ib(cfg, today))
+    for _, lines in plugins.current().lines("home", today):
+        out += ["", *lines]
 
     n = inbox_count(cfg)
     out += ["", "## 📥 Inbox", "",
@@ -541,13 +381,12 @@ def build_brief(cfg, today):
     deadlines, _ = read_deadlines(cfg, today)
     horizon = cfg["home"]["brief_horizon_days"]
     soon = [d for d in deadlines if d.end >= today and (d.start - today).days <= horizon]
-    ib = read_ib(cfg, today)
     out = render_today(cfg, today)
     if soon:
         out.append(f"- **Next {horizon} days:** " + " · ".join(
             f"{shorten(d.milestone, 60)} ({days_label(d, today)})" for d in soon))
-    if ib and (ib["late"] or any(r["days"] <= horizon for r in ib["coming"])):
-        out.append(f"- **IB:** {ib_next(ib)}")
+    for _, lines in plugins.current().lines("brief", today):
+        out += lines
     return out + lines_from("work", cfg, "brief", today) + memory_line(cfg, "brief", today)
 
 
@@ -656,9 +495,8 @@ def week_stats(cfg, monday, conf=None):
 
 def render_week(cfg, monday):
     out = lines_from("work", cfg, "week", monday)
-    ib = read_ib(cfg, date.today())
-    if ib:
-        out.append(f"- **IB now:** est. {ib['total']}/{ib['out_of']} · {ib_next(ib)}")
+    for _, lines in plugins.current().lines("week", monday):
+        out += lines
     out += memory_line(cfg, "week", monday)
     deadlines, _ = read_deadlines(cfg, monday + timedelta(days=7))
     nxt = [d for d in deadlines if 0 <= (d.start - monday).days - 7 <= 14]

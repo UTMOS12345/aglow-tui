@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import place  # noqa: E402
+import plugins  # noqa: E402
 
 HOME = Path.home()
 MODEL = HOME / "models/Qwen4-35B-A3B-UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"
@@ -44,7 +45,8 @@ MAX_FILE_CHARS = 200_000  # ~50k tokens; the context is 64k
 # These never go through a tool whose output reaches Claude.
 # Add your own folders under [private] in config.toml.
 _S = place.settings()
-PRIVATE = [place.expand(_S["paths"]["vault"]) / "06_Private", *(place.expand(p) for p in _S.get("private", {}).get("folders", []))]
+PRIVATE = [p.resolve() for p in (place.expand(_S["paths"]["vault"]) / "06_Private",
+                                 *(place.expand(p) for p in _S.get("private", {}).get("folders", [])), *plugins.current().private())]
 
 
 # ---------- server management ----------

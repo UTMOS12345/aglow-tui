@@ -28,9 +28,21 @@ The dashboard, calendar and keyword search work without any AI model.
 
 ## Use it with your own notes
 
-Clone it, then edit `system/config.toml`: set the paths to your vault and plan files, your `goal`, and any `[private]` folders that must never be read. Start it with `system/bin/aglow`.
+Clone it and start it with `system/bin/aglow`. Your notes live in `~/aglow-notes`. To change that, write your own `~/.config/aglow-tui/config.toml` with only the lines that differ from `system/config.toml`: the paths to your vault and plan files, your `goal`, and any `[private]` folders that must never be read. `aglow doctor` says what is missing.
 
 Optional: `llama-server` with a Qwen model (path in `system/qwen.py`), Ollama with `nomic-embed-text`, Claude Code, `bwrap` for the command sandbox.
+
+## Plugins
+
+Parts that not everybody needs are plugins, and so are more folders of notes. All of them are off until you switch them on.
+
+```sh
+system/bin/aglow plugin list
+system/bin/aglow plugin on ib                            # marks and tasks of the IB Diploma
+system/bin/aglow plugin new club --vault ~/Documents/club  # another folder of notes, no code
+```
+
+How to write one: [docs/plugins.md](docs/plugins.md).
 
 ## Privacy
 

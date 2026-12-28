@@ -63,7 +63,18 @@ def settings():
 
 
 def with_value(text, section, key, value):
-    """The text of a settings file with one value set; comments and all other lines stay. value: ready TOML, e.g. '"20:30"'."""
+    """The text of a settings file with one value set; comments and all other lines stay. value: ready TOML, e.g. '"20:30"'.
+    ValueError when it can't be done without breaking something (a list over several lines, say)."""
+    new = _with_value(text, section, key, value)
+    try:
+        if tomllib.loads(new).get(section, {}).get(key) == tomllib.loads(f"x = {value}")["x"]:
+            return new
+    except tomllib.TOMLDecodeError:
+        pass
+    raise ValueError(f"please change {key} under [{section}] in {settings_file()} by hand")
+
+
+def _with_value(text, section, key, value):
     lines = text.splitlines()
     head = next((i for i, l in enumerate(lines) if re.match(rf"\s*\[{re.escape(section)}\]\s*(#.*)?$", l)), None)
     if head is None:

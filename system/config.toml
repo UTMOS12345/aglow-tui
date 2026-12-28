@@ -9,9 +9,9 @@ holiday_roadmap = "~/aglow-notes/plans/Skills plan.md"   # section "Skills block
 maker_dashboard = "~/aglow-notes/plans/Projects.md"      # table with a "Project" column
 main_plan = "~/aglow-notes/plans/Main plan.md"           # section "Day-by-day schedule"
 physics_plan = "~/aglow-notes/plans/Study plan.md"       # "Week N" cards, optional
-ib_plan = "~/aglow-notes/plans/school/plan.json"         # grades and tasks, optional
-ib_tasks = "~/aglow-notes/plans/school/tasks.json"
-ib_sync = "~/aglow-notes/plans/school/sync.sh"           # your own sync script, optional
+
+[plugins]                # aglow plugin list · aglow plugin on ib. How to write one: docs/plugins.md
+on = []                  # the settings of a plugin stand under [plugin.<name>], for example [plugin.ib]
 
 [private]                # these folders are never read (06_Private in the vault is always private)
 folders = []
@@ -47,10 +47,10 @@ remind = "20:30"         # one notification if today's review is not done (`aglo
 fixed = ["prayer", "breakfast", "lunch", "dinner", "sleep", "wake", "gym", "workout", "reflection", "review"]  # a new plan never moves blocks with these words
 rest = ["walk", "break", "rest"]
 flex = ["flex", "free"]  # blocks that begin with these words
-cut_first = ["flex", "rest", "Other", "CS", "IB", "Engineering", "Physics", "Main"]  # too little time: from left to right; the last one stays whole as long as it can
+cut_first = ["flex", "rest", "Other", "CS", "Engineering", "Physics", "Main"]  # too little time: from left to right; the last one stays whole as long as it can
 piece = 25               # no part of a split block is shorter (minutes)
 shortest = 40            # work is not made shorter than this; then it is cut
-areas = {}               # name = "words|in|a block label", for the hours per area; empty = Main, Physics, Engineering, CS, IB
+areas = {}               # name = "words|in|a block label", for the hours per area; empty = Main, Physics, Engineering, CS
 
 [search]
 roots = ["~/aglow-notes/vault", "~/aglow-notes/plans"]

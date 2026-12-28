@@ -37,7 +37,7 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
         (root / "vault/00_Inbox").mkdir(parents=True)
         (root / "vault/01_Daily").mkdir()
         self.conf = root / "tui.json"
-        self.write({"plates": ["schedule", "countdown", "maker", "ib"], "schedule": BLOCKS, "shortcuts": []})
+        self.write({"plates": ["schedule", "countdown", "maker", "inbox"], "schedule": BLOCKS, "shortcuts": []})
         cfg = tui.aglow.load_config()
         cfg["paths"] = {k: root / k for k in cfg["paths"]}
         for target, name, value in [
@@ -74,7 +74,7 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_old_setting_still_works(self):
         async with self.run_app() as pilot:
-            self.assertEqual(names(pilot.app), ["schedule", "maker", "countdown", "ib"])
+            self.assertEqual(names(pilot.app), ["schedule", "maker", "countdown", "inbox"])
             self.assertIn("plates", self.saved())                   # nothing is written before he changes something
 
     async def test_add_calendar_and_use_it(self):
@@ -82,7 +82,7 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
             app = pilot.app
             await pilot.press("w")
             await self.add(pilot, "calendar")
-            self.assertEqual(names(app), ["schedule", "calendar", "maker", "countdown", "ib"])
+            self.assertEqual(names(app), ["schedule", "calendar", "maker", "countdown", "inbox"])
             self.assertEqual(self.saved()["dashboard"], app.query_one(tui.Dashboard).plan)
             self.assertNotIn("plates", self.saved())
             await pilot.press("w")
@@ -167,9 +167,9 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
             await pilot.press("w")
             self.assertEqual((dash.editing, dash.picked), (True, "maker"))
             await pilot.press("right")
-            self.assertEqual(dash.picked, "ib")
-            await pilot.press("5")                                   # another view ends customizing
-            self.assertEqual((dash.editing, app.view), (False, "ib"))
+            self.assertEqual(dash.picked, "inbox")
+            await pilot.press("7")                                   # another view ends customizing
+            self.assertEqual((dash.editing, app.view), (False, "inbox"))
             await pilot.press("w")                                   # and w comes back to the dashboard
             self.assertEqual((dash.editing, app.view), (True, "dash"))
 
@@ -177,7 +177,7 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
         async with self.run_app() as pilot:
             dash = pilot.app.query_one(tui.Dashboard)
             await pilot.press("w")
-            for name in ("ib", "maker"):
+            for name in ("inbox", "maker"):
                 await pilot.click(dash.tiles[name].query_one("DataTable"))
                 await pilot.pause()
                 self.assertEqual(dash.picked, name)
@@ -190,7 +190,7 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
             dash = pilot.app.query_one(tui.Dashboard)
             dash.query_one("SchedulePlate DataTable").focus()
             await pilot.press("right_square_bracket")
-            self.assertEqual(names(pilot.app), ["agents", "maker", "countdown", "ib"])
+            self.assertEqual(names(pilot.app), ["agents", "maker", "countdown", "inbox"])
             await pilot.press("left_square_bracket")
             self.assertEqual(dash.plan, tui.dl.default())
 
@@ -226,10 +226,10 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.saved()["dashboard"]["groups"][0]["size"], 5)
 
     async def test_unknown_panel_in_the_file(self):
-        lay = {"split": "columns", "groups": [{"size": 4, "panels": ["ib", "clock"]}]}
+        lay = {"split": "columns", "groups": [{"size": 4, "panels": ["inbox", "clock"]}]}
         self.write({"dashboard": lay, "schedule": BLOCKS, "shortcuts": []})
         async with self.run_app() as pilot:
-            self.assertEqual(names(pilot.app), ["ib"])
+            self.assertEqual(names(pilot.app), ["inbox"])
             self.assertIn("no panel called 'clock'", [n.message for n in pilot.app._notifications])
 
 
